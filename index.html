@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en-PH">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#439CD1">
+  <meta name="description" content="GastosLog - Household Daily Expense Tracker">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="GastosLog">
+  <title>GastosLog - Household Expense Tracker</title>
+  
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-icon-180.png">
+  
+  <!-- Bootstrap 5 CSS (CDN) -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+  
+  <!-- Bootstrap Icons (CDN) -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  
+  <!-- Chart.js (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF" crossorigin="anonymous"></script>
+  
+  <!-- Custom Styles -->
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Loading Overlay -->
+  <div id="loadingOverlay" class="d-none">
+    <div class="text-center">
+      <div class="spinner-border text-primary" role="status">
+        <span class="visually-hidden">Loading...</span>
+      </div>
+      <div id="loadingText" class="mt-2 text-muted small">Loading...</div>
+    </div>
+  </div>
+  
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
+  
+  <!-- Auth Screen -->
+  <div id="authScreen" class="main-screen auth-screen">
+    <div class="auth-card">
+      <div class="text-center mb-4">
+        <i class="bi bi-wallet2 text-primary" style="font-size: 3rem;"></i>
+        <h2 class="mt-2 mb-1">GastosLog</h2>
+        <p class="text-muted">Household Expense Tracker</p>
+      </div>
+      <div id="authForms"></div>
+    </div>
+  </div>
+  
+  <!-- Household Setup Screen -->
+  <div id="householdSetupScreen" class="main-screen household-setup-screen d-none">
+    <div class="household-card">
+      <div id="householdSetupContent"></div>
+    </div>
+  </div>
+  
+  <!-- Dashboard Screen -->
+  <div id="dashboardScreen" class="main-screen dashboard-screen d-none">
+    <!-- Top Bar -->
+    <header class="top-bar">
+      <!-- Mobile: Two-row layout (< 768px) -->
+      <div class="d-flex d-md-none w-100 flex-column gap-2">
+        <!-- Row 1: Identity & Global Actions -->
+        <div class="d-flex w-100 align-items-center justify-content-between">
+          <div class="d-flex align-items-center gap-3">
+            <button class="icon-btn" data-bs-toggle="offcanvas" data-bs-target="#recurringDrawer" aria-label="Recurring Bills">
+              <i class="bi bi-calendar-check"></i>
+            </button>
+            <div class="household-info">
+              <span id="householdNameDisplay" class="household-name fw-semibold">Household</span>
+              <span id="userNameDisplay" class="user-name text-muted small">User</span>
+            </div>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <button id="themeToggle" class="theme-toggle" aria-label="Toggle dark/light theme" title="Toggle theme">
+              <i class="bi bi-sun sun-icon"></i>
+              <i class="bi bi-moon moon-icon"></i>
+            </button>
+            <div class="dropdown">
+              <button class="icon-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More options">
+                <i class="bi bi-three-dots"></i>
+              </button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><span class="dropdown-item-text" id="dropdownHouseholdName">Household</span></li>
+                <li><span class="dropdown-item-text small text-muted" id="dropdownHouseholdId">ID: XXXXXXXX</span></li>
+                <li><button id="copyHouseholdId" class="dropdown-item"><i class="bi bi-clipboard me-2"></i>Copy Household ID</button></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><button id="signOutBtnMobile" class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Sign Out</button></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Row 2: Month Navigation Bar -->
+        <div class="month-nav-bar d-flex w-100 align-items-center justify-content-between border-top pt-2 mt-1">
+          <button id="prevMonth" class="month-nav-btn" aria-label="Previous month">
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <span id="currentMonthDisplay" class="current-month fw-semibold text-center flex-grow-1 text-truncate">December 2026</span>
+          <button id="nextMonth" class="month-nav-btn" aria-label="Next month">
+            <i class="bi bi-chevron-right"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Desktop: Single row layout (>= 768px) -->
+      <div class="d-none d-md-flex w-100 align-items-center justify-content-between gap-3">
+        <!-- Left: Identity -->
+        <div class="top-bar-left d-flex align-items-center gap-3">
+          <div class="household-info">
+            <span id="householdNameDisplayDesktop" class="household-name fw-semibold" style="font-size: 1.1rem;">Household</span>
+            <span id="userNameDisplayDesktop" class="user-name text-muted small">User</span>
+          </div>
+        </div>
+        
+        <!-- Center: Month Navigation -->
+        <div class="top-bar-center d-flex align-items-center justify-content-center gap-3 flex-shrink-0">
+          <button id="prevMonthDesktop" class="month-nav-btn" aria-label="Previous month">
+            <i class="bi bi-chevron-left"></i>
+          </button>
+          <span id="currentMonthDisplayDesktop" class="current-month fw-semibold text-center" style="min-width: 140px;">December 2026</span>
+          <button id="nextMonthDesktop" class="month-nav-btn" aria-label="Next month">
+            <i class="bi bi-chevron-right"></i>
+          </button>
+        </div>
+        
+        <!-- Right: Actions -->
+        <div class="top-bar-right d-flex align-items-center gap-2 flex-shrink-0">
+          <button id="exportCsvBtn" class="btn btn-sm export-btn" aria-label="Export CSV" style="white-space: nowrap;">
+            <i class="bi bi-download me-1"></i>Export CSV
+          </button>
+          <button id="desktopAddExpense" class="btn btn-sm btn-primary" aria-label="Add Expense" style="white-space: nowrap;">
+            <i class="bi bi-plus-lg me-1"></i>Add Expense
+          </button>
+          <button id="themeToggleDesktop" class="theme-toggle" aria-label="Toggle dark/light theme" title="Toggle theme">
+            <i class="bi bi-sun sun-icon"></i>
+            <i class="bi bi-moon moon-icon"></i>
+          </button>
+          <div class="dropdown">
+            <button class="icon-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account">
+              <i class="bi bi-person-circle"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><span class="dropdown-item-text" id="dropdownHouseholdNameDesktop">Household</span></li>
+              <li><span class="dropdown-item-text small text-muted" id="dropdownHouseholdIdDesktop">ID: XXXXXXXX</span></li>
+              <li><button id="copyHouseholdIdDesktop" class="dropdown-item"><i class="bi bi-clipboard me-2"></i>Copy Household ID</button></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><button id="signOutBtnDesktop" class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Sign Out</button></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </header>
+    
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card primary">
+          <div class="kpi-label">Total Spent</div>
+          <div id="kpiTotal" class="kpi-value">₱0.00</div>
+        </div>
+        <div class="kpi-card info">
+          <div class="kpi-label">Daily Average</div>
+          <div id="kpiDailyAvg" class="kpi-value">₱0.00</div>
+        </div>
+        <div class="kpi-card danger">
+          <div class="kpi-label">Top Category</div>
+          <div id="kpiTopCategory" class="kpi-value">—</div>
+        </div>
+        <div class="kpi-card success">
+          <div class="kpi-label">Transactions</div>
+          <div id="kpiCount" class="kpi-value">0</div>
+        </div>
+      </div>
+      
+      <!-- Charts -->
+      <div class="charts-section">
+        <div class="chart-card">
+          <h6>By Category</h6>
+          <div class="chart-wrapper">
+            <canvas id="categoryChart"></canvas>
+          </div>
+          <div id="categoryLegend" class="category-legend"></div>
+        </div>
+        <div class="chart-card">
+          <h6>Daily Spending</h6>
+          <div class="chart-wrapper">
+            <canvas id="dailyChart"></canvas>
+          </div>
+        </div>
+        <div class="chart-card full-width">
+          <h6>6-Month Trend</h6>
+          <div class="chart-wrapper">
+            <canvas id="trendChart"></canvas>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Filters -->
+      <div class="filters-card">
+        <div class="filters-row">
+          <div class="filter-group">
+            <label for="filterCategory" class="form-label small text-muted text-uppercase">Category</label>
+            <select id="filterCategory" class="form-select form-select-sm"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filterWallet" class="form-label small text-muted text-uppercase">Wallet</label>
+            <select id="filterWallet" class="form-select form-select-sm"></select>
+          </div>
+          <div class="filter-group">
+            <label for="filterAddedBy" class="form-label small text-muted text-uppercase">Added By</label>
+            <select id="filterAddedBy" class="form-select form-select-sm"></select>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Transaction List -->
+      <div class="transactions-card">
+        <div class="transactions-header d-flex align-items-center justify-content-between">
+          <h6 class="mb-0">Transactions</h6>
+          <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
+            <i class="bi bi-plus-lg me-1"></i>Add
+          </button>
+        </div>
+        <div id="transactionList"></div>
+      </div>
+    </main>
+    
+    <!-- FAB (Mobile) -->
+    <div class="fab-container d-lg-none">
+      <button id="fabAddExpense" class="fab" aria-label="Add Expense">
+        <i class="bi bi-plus"></i>
+      </button>
+    </div>
+    
+    <!-- Recurring Bills Drawer (Offcanvas) -->
+    <div class="offcanvas offcanvas-bottom" tabindex="-1" id="recurringDrawer" aria-labelledby="recurringDrawerLabel">
+      <div class="offcanvas-header">
+        <h5 id="recurringDrawerLabel" class="mb-0">Recurring Bills</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+      </div>
+      <div class="offcanvas-body" id="recurringBillsList"></div>
+      <div class="p-3 border-top">
+        <button class="btn btn-outline-primary w-100" data-bs-toggle="modal" data-bs-target="#addRecurringModal" data-bs-dismiss="offcanvas">
+          <i class="bi bi-plus-lg me-2"></i>Add Recurring Bill
+        </button>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Add/Edit Expense Modal -->
+  <div class="modal fade" id="addExpenseModal" tabindex="-1" aria-labelledby="expenseModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="expenseModalTitle">Add Expense</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <form id="expenseForm" class="needs-validation" novalidate>
+          <input type="hidden" id="expenseId">
+          <div class="modal-body">
+            <div class="mb-3">
+              <label for="expenseAmount" class="form-label">Amount <span class="text-danger">*</span></label>
+              <input type="number" class="form-control form-control-lg" id="expenseAmount" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required autocomplete="off">
+              <div class="invalid-feedback">Please enter an amount</div>
+            </div>
+            
+            <div class="mb-3">
+              <label class="form-label">Category <span class="text-danger">*</span></label>
+              <input type="hidden" id="expenseCategory" required>
+              <div class="invalid-feedback">Please select a category</div>
+              <div id="expenseCategoryPills" class="pills-container"></div>
+            </div>
+            
+            <div class="mb-3">
+              <label class="form-label">Wallet <span class="text-danger">*</span></label>
+              <input type="hidden" id="expenseWallet" required>
+              <div class="invalid-feedback">Please select a wallet</div>
+              <div id="expenseWalletPills" class="pills-container"></div>
+            </div>
+            
+            <div class="mb-3">
+              <label for="expenseDate" class="form-label">Date <span class="text-danger">*</span></label>
+              <input type="date" class="form-control" id="expenseDate" required>
+              <div class="invalid-feedback">Please select a date</div>
+            </div>
+            
+            <div class="mb-3">
+              <label for="expenseNote" class="form-label">Note (optional)</label>
+              <input type="text" class="form-control" id="expenseNote" placeholder="What was this for?" maxlength="100">
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-check-lg me-1"></i><span id="expenseSubmitBtn">Save</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Add Recurring Bill Modal -->
+  <div class="modal fade" id="addRecurringModal" tabindex="-1" aria-labelledby="recurringModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="recurringModalTitle">Add Recurring Bill</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <form id="recurringForm" class="needs-validation" novalidate>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label for="recurringName" class="form-label">Bill Name <span class="text-danger">*</span></label>
+              <input type="text" class="form-control" id="recurringName" placeholder="e.g., Internet, Electric, Water" required maxlength="50">
+              <div class="invalid-feedback">Please enter a name</div>
+            </div>
+            
+            <div class="mb-3">
+              <label for="recurringAmount" class="form-label">Amount <span class="text-danger">*</span></label>
+              <input type="number" class="form-control" id="recurringAmount" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required>
+              <div class="invalid-feedback">Please enter an amount</div>
+            </div>
+            
+            <div class="mb-3">
+              <label class="form-label">Category <span class="text-danger">*</span></label>
+              <input type="hidden" id="recurringCategory" required>
+              <div class="invalid-feedback">Please select a category</div>
+              <div id="recurringCategoryPills" class="pills-container"></div>
+            </div>
+            
+            <div class="mb-3">
+              <label class="form-label">Wallet <span class="text-danger">*</span></label>
+              <input type="hidden" id="recurringWallet" required>
+              <div class="invalid-feedback">Please select a wallet</div>
+              <div id="recurringWalletPills" class="pills-container"></div>
+            </div>
+            
+            <div class="mb-3">
+              <label for="recurringNote" class="form-label">Note (optional)</label>
+              <input type="text" class="form-control" id="recurringNote" placeholder="Additional details" maxlength="100">
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Recurring Bill</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Bootstrap 5 JS (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+  
+  <!-- App Entry Point -->
+  <script type="module" src="js/app.js"></script>
+  
+  <!-- Service Worker Registration -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js')
+          .then(reg => console.log('SW registered:', reg.scope))
+          .catch(err => console.log('SW registration failed:', err));
+      });
+    }
+    
+    // PWA install prompt
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      showInstallBanner();
+    });
+    
+    function showInstallBanner() {
+      if (document.getElementById('pwaInstallBanner')) return;
+      const banner = document.createElement('div');
+      banner.id = 'pwaInstallBanner';
+      banner.className = 'pwa-install-banner';
+      banner.innerHTML = `
+        <div class="d-flex align-items-start gap-3">
+          <i class="bi bi-phone text-primary" style="font-size: 1.5rem; margin-top: 0.25rem;"></i>
+          <div class="flex-grow-1">
+            <h6 class="mb-1">Install GastosLog</h6>
+            <p class="small text-muted mb-2">Add to home screen for quick access</p>
+          </div>
+          <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-primary" id="installBtn">Install</button>
+            <button class="btn btn-sm btn-outline-secondary" id="dismissBtn"><i class="bi bi-x"></i></button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(banner);
+      
+      document.getElementById('installBtn').addEventListener('click', async () => {
+        banner.remove();
+        if (deferredPrompt) {
+          deferredPrompt.prompt();
+          const { outcome } = await deferredPrompt.userChoice;
+          console.log('Install outcome:', outcome);
+          deferredPrompt = null;
+        }
+      });
+      
+      document.getElementById('dismissBtn').addEventListener('click', () => {
+        banner.remove();
+      });
+    }
+  </script>
+</body>
+</html>
