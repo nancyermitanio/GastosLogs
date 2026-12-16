@@ -13,6 +13,26 @@ let dailyChart = null;
 let trendChart = null;
 
 /**
+ * Resolve a stored category value (id or legacy name) to a color-map key
+ */
+function resolveCategoryId(key) {
+  if (CATEGORY_COLORS[key]) return key;
+  if (CATEGORY_NAME_TO_ID[key]) return CATEGORY_NAME_TO_ID[key];
+  return String(key || "").toLowerCase().replace(/[^a-z]/g, "");
+}
+
+/**
+ * Theme-aware chart colors (tailwind slate palette)
+ */
+function getThemeColors() {
+  const isDark = document.documentElement.classList.contains("dark");
+  return {
+    text: isDark ? "#94a3b8" : "#64748b",
+    grid: isDark ? "rgba(148, 163, 184, 0.14)" : "rgba(15, 23, 42, 0.06)"
+  };
+}
+
+/**
  * Initialize all charts (guards against duplicate initialization)
  */
 export function initCharts() {
@@ -31,7 +51,7 @@ export function initCharts() {
 function initCategoryChart() {
   const ctx = document.getElementById("categoryChart");
   if (!ctx) return;
-  
+
   categoryChart = new Chart(ctx, {
     type: "doughnut",
     data: {
@@ -73,7 +93,8 @@ function initCategoryChart() {
 function initDailyChart() {
   const ctx = document.getElementById("dailyChart");
   if (!ctx) return;
-  
+  const colors = getThemeColors();
+
   dailyChart = new Chart(ctx, {
     type: "bar",
     data: {
@@ -102,12 +123,18 @@ function initDailyChart() {
       scales: {
         x: {
           grid: { display: false },
-          ticks: { maxTicksLimit: 15, autoSkip: true }
+          ticks: {
+            color: colors.text,
+            maxTicksLimit: window.innerWidth < 640 ? 7 : 15,
+            maxRotation: window.innerWidth < 640 ? 60 : 45,
+            autoSkip: true
+          }
         },
         y: {
           beginAtZero: true,
-          grid: { color: "rgba(0,0,0,0.05)" },
+          grid: { color: colors.grid },
           ticks: {
+            color: colors.text,
             callback: (value) => `₱${value.toLocaleString("en-PH")}`
           }
         }
@@ -122,7 +149,8 @@ function initDailyChart() {
 function initTrendChart() {
   const ctx = document.getElementById("trendChart");
   if (!ctx) return;
-  
+  const colors = getThemeColors();
+
   trendChart = new Chart(ctx, {
     type: "line",
     data: {
@@ -151,11 +179,15 @@ function initTrendChart() {
         }
       },
       scales: {
-        x: { grid: { display: false } },
+        x: {
+          grid: { display: false },
+          ticks: { color: colors.text }
+        },
         y: {
           beginAtZero: true,
-          grid: { color: "rgba(0,0,0,0.05)" },
+          grid: { color: colors.grid },
           ticks: {
+            color: colors.text,
             callback: (value) => `₱${value.toLocaleString("en-PH")}`
           }
         }
@@ -170,15 +202,12 @@ function initTrendChart() {
  */
 export function updateCategoryChart(byCategory) {
   if (!categoryChart) return;
-  
+
   const entries = Object.entries(byCategory || {}).sort((a, b) => b[1] - a[1]);
   const labels = entries.map(([cat]) => cat);
   const data = entries.map(([, val]) => val);
-  const colors = labels.map(cat => {
-    const catId = CATEGORY_NAME_TO_ID[cat] || cat.toLowerCase().replace(/[^a-z]/g, "");
-    return CATEGORY_COLORS[catId] || "#6C757D";
-  });
-  
+  const colors = labels.map(cat => CATEGORY_COLORS[resolveCategoryId(cat)] || "#6C757D");
+
   categoryChart.data.labels = labels;
   categoryChart.data.datasets[0].data = data;
   categoryChart.data.datasets[0].backgroundColor = colors;
@@ -191,14 +220,14 @@ export function updateCategoryChart(byCategory) {
  */
 export function updateDailyChart(expenses) {
   if (!dailyChart) return;
-  
+
   // Group by date
   const dailyTotals = {};
   expenses.forEach(exp => {
     const date = exp.date;
     dailyTotals[date] = (dailyTotals[date] || 0) + exp.amount;
   });
-  
+
   // Sort by date
   const sortedDates = Object.keys(dailyTotals).sort();
   const labels = sortedDates.map(d => {
@@ -206,7 +235,7 @@ export function updateDailyChart(expenses) {
     return date.toLocaleDateString("en-PH", { day: "numeric", month: "short" });
   });
   const data = sortedDates.map(d => dailyTotals[d]);
-  
+
   dailyChart.data.labels = labels;
   dailyChart.data.datasets[0].data = data;
   dailyChart.update();
@@ -218,16 +247,34 @@ export function updateDailyChart(expenses) {
  */
 export function updateTrendChart(summaries) {
   if (!trendChart) return;
-  
+
   const labels = summaries.map(s => {
     const date = new Date(s.monthKey + "-01");
     return date.toLocaleDateString("en-PH", { month: "short", year: "2-digit" });
   });
   const data = summaries.map(s => s.totalSpent);
-  
+
   trendChart.data.labels = labels;
   trendChart.data.datasets[0].data = data;
   trendChart.update();
+}
+
+/**
+ * Re-apply theme colors (ticks/grid) to existing charts
+ */
+export function refreshChartTheme() {
+  const colors = getThemeColors();
+
+  [dailyChart, trendChart].forEach(chart => {
+    if (!chart) return;
+    const scales = chart.options.scales;
+    if (scales?.x?.ticks) scales.x.ticks.color = colors.text;
+    if (scales?.y) {
+      if (scales.y.ticks) scales.y.ticks.color = colors.text;
+      if (scales.y.grid) scales.y.grid.color = colors.grid;
+    }
+    chart.update("none");
+  });
 }
 
 /**

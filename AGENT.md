@@ -3,7 +3,7 @@
 Act as a senior full-stack web engineer. Build a complete, mobile-first, installable Progressive Web App (PWA) for tracking daily household expenses designed to run 100% on **$0/month free tiers** (Netlify Free + Firebase Spark).
 
 ## 1. Tech Stack & Constraints (Strict)
-- **Frontend:** Plain HTML5, CSS3, Bootstrap 5 (via CDN), Bootstrap Icons (via CDN), and Vanilla ES6+ JavaScript (`type="module"`).
+- **Frontend:** Plain HTML5, Tailwind CSS 3 (via Play CDN), Bootstrap Icons (via CDN), and Vanilla ES6+ JavaScript (`type="module"`).
 - **No Build Step:** Do NOT use React, Vue, Vite, Webpack, npm bundlers, or Tailwind CLI. All files must run directly as static files on Netlify.
 - **Charts:** Chart.js (via CDN) for category breakdown and daily spending charts.
 - **Backend:** Firebase Modular SDK v11 (loaded via gstatic CDN) using **Firebase Authentication** (Google Sign-In + Email/Password) and **Cloud Firestore**.
@@ -40,7 +40,7 @@ Design the database and queries to stay well below Firebase Spark's 50,000 reads
 - **Auth Gate:** Clean login screen supporting Google Sign-In and Email/Password. Include a first-time setup modal to either **Create a Household** (generates a shareable Household ID) or **Join an Existing Household** by pasting its ID.
 - **Sub-5-Second Quick Add:**
   - Sticky bottom-right `+` Floating Action Button (FAB) on mobile + top bar button on desktop.
-  - Opens a clean Bootstrap Modal/Offcanvas with:
+  - Opens a clean Tailwind modal (mobile bottom sheet, desktop centered dialog) with:
     - Large autofocused numeric amount input (`inputmode="decimal"`, `step="0.01"`).
     - Tap-friendly category pill selector (with icons).
     - Wallet pill selector (`Cash`, `GCash`, `Maya`, `Bank`, `Card`).
@@ -57,7 +57,7 @@ Design the database and queries to stay well below Firebase Spark's 50,000 reads
 ## 4. Deliverables to Generate
 Create a clean, modular folder structure and write complete, working code (no placeholders or `// TODO` stubs):
 1. `index.html` (responsive layout, modals, CDN imports)
-2. `css/style.css` (custom mobile-first styling, tap targets, dark/light friendly variables)
+2. `css/style.css` (minimal helpers: safe areas, scrollbars, print; dark/light theming handled by Tailwind's `dark:` variants)
 3. `js/firebase-config.js` (placeholder config object + Firestore initialization with offline persistence)
 4. `js/auth.js` (authentication state, household creation/joining stored in `localStorage` + `users/{uid}`)
 5. `js/db.js` (CRUD operations with atomic `summaries/{monthKey}` updates, recurring templates)

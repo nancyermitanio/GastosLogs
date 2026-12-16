@@ -9,362 +9,474 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="GastosLog">
   <title>GastosLog - Household Expense Tracker</title>
-  
+
   <!-- PWA Manifest -->
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-icon-180.png">
-  
-  <!-- Bootstrap 5 CSS (CDN) -->
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-  
+
+  <!-- Tailwind CSS (Play CDN - no build step) -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: "#f0f8fd",
+              100: "#dceef9",
+              200: "#b9dcf2",
+              300: "#86c3e7",
+              400: "#4da4d6",
+              500: "#439cd1",
+              600: "#2f7ba8",
+              700: "#29648a",
+              800: "#285572",
+              900: "#26485f",
+              950: "#193042"
+            }
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', '"Helvetica Neue"', 'Arial', 'sans-serif']
+          },
+          keyframes: {
+            "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
+            "sheet-up": { from: { transform: "translateY(100%)" }, to: { transform: "translateY(0)" } },
+            "pop-in": {
+              from: { opacity: "0", transform: "translateY(8px) scale(0.98)" },
+              to: { opacity: "1", transform: "translateY(0) scale(1)" }
+            }
+          },
+          animation: {
+            "fade-in": "fade-in 0.2s ease-out",
+            "sheet-up": "sheet-up 0.25s ease-out",
+            "pop-in": "pop-in 0.2s ease-out"
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Apply saved theme before first paint to avoid a flash -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("gastoslog_theme");
+        var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var theme = saved || (prefersDark ? "dark" : "light");
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) { /* ignore storage errors */ }
+    })();
+  </script>
+
   <!-- Bootstrap Icons (CDN) -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  
+
   <!-- Chart.js (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" integrity="sha384-JUh163oCRItcbPme8pYnROHQMC6fNKTBWtRG3I3I0erJkzNgL7uxKlNwcrcFKeqF" crossorigin="anonymous"></script>
-  
-  <!-- Custom Styles -->
+
+  <!-- Tailwind component classes -->
+  <style type="text/tailwindcss">
+    @layer components {
+      .icon-btn {
+        @apply inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white dark:focus-visible:ring-offset-slate-900;
+      }
+      .card {
+        @apply rounded-2xl border border-slate-200/80 bg-white shadow-sm shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900;
+      }
+      .field-label {
+        @apply mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300;
+      }
+      .field-input {
+        @apply w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 placeholder:text-slate-400 transition focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-900;
+      }
+      .select-field {
+        @apply w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-3.5 pr-9 text-sm font-medium text-slate-700 transition focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:focus:bg-slate-900;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2364748b' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 0.75rem center;
+        background-size: 1rem 1rem;
+      }
+      .btn-primary {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-brand-500/20 transition hover:bg-brand-600 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 dark:focus-visible:ring-offset-slate-900;
+      }
+      .btn-secondary {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:focus-visible:ring-offset-slate-900;
+      }
+      .btn-success {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 dark:focus-visible:ring-offset-slate-900;
+      }
+      .btn-outline {
+        @apply inline-flex items-center justify-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-700 transition hover:bg-brand-100 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60 dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300 dark:hover:bg-brand-500/20 dark:focus-visible:ring-offset-slate-900;
+      }
+      .pill {
+        @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-700;
+      }
+      .pill-active {
+        @apply border-brand-500 bg-brand-500 text-white shadow-sm shadow-brand-500/20 hover:border-brand-600 hover:bg-brand-600 dark:border-brand-500 dark:bg-brand-500 dark:text-white dark:hover:border-brand-600 dark:hover:bg-brand-600;
+      }
+      .nav-tab {
+        @apply flex-1 rounded-lg px-3 py-2 text-sm font-semibold text-slate-500 transition hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-slate-400 dark:hover:text-slate-200;
+      }
+      .nav-tab-active {
+        @apply bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white;
+      }
+    }
+  </style>
+
+  <!-- Minimal custom helpers (safe areas, scrollbar, print) -->
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="min-h-screen bg-slate-100 font-sans text-slate-900 antialiased selection:bg-brand-100 selection:text-brand-900 dark:bg-slate-950 dark:text-slate-100">
+
   <!-- Loading Overlay -->
-  <div id="loadingOverlay" class="d-none">
-    <div class="text-center">
-      <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">Loading...</span>
-      </div>
-      <div id="loadingText" class="mt-2 text-muted small">Loading...</div>
+  <div id="loadingOverlay" class="fixed inset-0 z-[70] hidden items-center justify-center bg-white/80 backdrop-blur-sm dark:bg-slate-950/80" role="status" aria-live="polite">
+    <div class="flex flex-col items-center gap-3">
+      <div class="h-11 w-11 animate-spin rounded-full border-4 border-slate-200 border-t-brand-500 dark:border-slate-700 dark:border-t-brand-400"></div>
+      <p id="loadingText" class="text-sm font-medium text-slate-500 dark:text-slate-400">Loading...</p>
     </div>
   </div>
-  
+
   <!-- Toast Container -->
-  <div id="toastContainer" class="toast-container position-fixed bottom-0 end-0 p-3"></div>
-  
+  <div id="toastContainer" class="pointer-events-none fixed inset-x-4 bottom-24 z-[80] flex flex-col gap-2 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-96" aria-live="polite"></div>
+
   <!-- Auth Screen -->
-  <div id="authScreen" class="main-screen auth-screen">
-    <div class="auth-card">
-      <div class="text-center mb-4">
-        <i class="bi bi-wallet2 text-primary" style="font-size: 3rem;"></i>
-        <h2 class="mt-2 mb-1">GastosLog</h2>
-        <p class="text-muted">Household Expense Tracker</p>
+  <div id="authScreen" class="main-screen hidden">
+    <div class="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-100 px-4 py-10 dark:bg-slate-950">
+      <div class="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-300/30 blur-3xl dark:bg-brand-500/10"></div>
+      <div class="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-sky-200/40 blur-3xl dark:bg-sky-500/10"></div>
+      <div class="relative w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+        <div class="mb-6 text-center">
+          <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-500 text-2xl text-white shadow-lg shadow-brand-500/25">
+            <i class="bi bi-wallet2"></i>
+          </div>
+          <h1 class="text-2xl font-bold tracking-tight">GastosLog</h1>
+          <p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Household Expense Tracker</p>
+        </div>
+        <div id="authForms"></div>
       </div>
-      <div id="authForms"></div>
     </div>
   </div>
-  
+
   <!-- Household Setup Screen -->
-  <div id="householdSetupScreen" class="main-screen household-setup-screen d-none">
-    <div class="household-card">
-      <div id="householdSetupContent"></div>
+  <div id="householdSetupScreen" class="main-screen hidden">
+    <div class="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-100 px-4 py-10 dark:bg-slate-950">
+      <div class="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-300/30 blur-3xl dark:bg-brand-500/10"></div>
+      <div class="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-sky-200/40 blur-3xl dark:bg-sky-500/10"></div>
+      <div class="relative w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xl shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+        <div id="householdSetupContent"></div>
+      </div>
     </div>
   </div>
-  
+
   <!-- Dashboard Screen -->
-  <div id="dashboardScreen" class="main-screen dashboard-screen d-none">
-    <!-- Top Bar -->
-    <header class="top-bar">
-      <!-- Mobile: Two-row layout (< 768px) -->
-      <div class="d-flex d-md-none w-100 flex-column gap-2">
-        <!-- Row 1: Identity & Global Actions -->
-        <div class="d-flex w-100 align-items-center justify-content-between">
-          <div class="d-flex align-items-center gap-3">
-            <button class="icon-btn" data-bs-toggle="offcanvas" data-bs-target="#recurringDrawer" aria-label="Recurring Bills">
+  <div id="dashboardScreen" class="main-screen hidden">
+    <div class="flex min-h-screen flex-col">
+      <!-- Top Bar -->
+      <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+        <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4 md:flex-nowrap md:px-6 md:py-3">
+          <!-- Identity -->
+          <div class="order-1 flex min-w-0 flex-1 items-center gap-2.5 md:flex-none md:basis-44">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500 text-white shadow-sm shadow-brand-500/25">
+              <i class="bi bi-wallet2"></i>
+            </div>
+            <div class="min-w-0 leading-tight">
+              <p id="householdNameDisplay" class="truncate text-sm font-semibold">Household</p>
+              <p id="userNameDisplay" class="truncate text-xs text-slate-500 dark:text-slate-400">User</p>
+            </div>
+          </div>
+
+          <!-- Actions -->
+          <div class="order-2 flex items-center gap-1.5 sm:gap-2 md:order-3 md:ml-0">
+            <button id="recurringBtn" type="button" class="icon-btn" aria-label="Recurring bills" title="Recurring bills">
               <i class="bi bi-calendar-check"></i>
             </button>
-            <div class="household-info">
-              <span id="householdNameDisplay" class="household-name fw-semibold">Household</span>
-              <span id="userNameDisplay" class="user-name text-muted small">User</span>
-            </div>
-          </div>
-          <div class="d-flex align-items-center gap-2">
-            <button id="themeToggle" class="theme-toggle" aria-label="Toggle dark/light theme" title="Toggle theme">
-              <i class="bi bi-sun sun-icon"></i>
-              <i class="bi bi-moon moon-icon"></i>
+            <button id="exportCsvBtn" type="button" class="hidden items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-semibold text-emerald-700 transition hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950 dark:focus-visible:ring-offset-slate-900 sm:inline-flex">
+              <i class="bi bi-download"></i>
+              <span class="hidden xl:inline">Export CSV</span>
+              <span class="hidden lg:inline xl:hidden">Export</span>
             </button>
-            <div class="dropdown">
-              <button class="icon-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More options">
-                <i class="bi bi-three-dots"></i>
+            <button id="addExpenseBtn" type="button" class="btn-primary hidden px-3.5 py-2.5 md:inline-flex" aria-label="Add Expense">
+              <i class="bi bi-plus-lg"></i>
+              <span class="hidden lg:inline">Add Expense</span>
+            </button>
+            <button id="themeToggle" type="button" class="icon-btn" aria-label="Toggle dark mode" title="Toggle theme">
+              <i class="bi bi-moon-stars dark:hidden"></i>
+              <i class="bi bi-sun hidden dark:block"></i>
+            </button>
+            <div class="relative">
+              <button id="accountMenuBtn" type="button" class="icon-btn" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu">
+                <i class="bi bi-person-circle"></i>
               </button>
-              <ul class="dropdown-menu dropdown-menu-end">
-                <li><span class="dropdown-item-text" id="dropdownHouseholdName">Household</span></li>
-                <li><span class="dropdown-item-text small text-muted" id="dropdownHouseholdId">ID: XXXXXXXX</span></li>
-                <li><button id="copyHouseholdId" class="dropdown-item"><i class="bi bi-clipboard me-2"></i>Copy Household ID</button></li>
-                <li><hr class="dropdown-divider"></li>
-                <li><button id="signOutBtnMobile" class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Sign Out</button></li>
-              </ul>
+              <div id="accountMenu" role="menu" class="absolute right-0 top-full z-50 mt-2 hidden w-64 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 animate-pop-in dark:border-slate-700 dark:bg-slate-900">
+                <div class="px-3 py-2">
+                  <p id="dropdownHouseholdName" class="truncate text-sm font-semibold">Household</p>
+                  <p id="dropdownHouseholdId" class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">ID: XXXXXXXX</p>
+                </div>
+                <div class="my-1 h-px bg-slate-100 dark:bg-slate-800"></div>
+                <button id="copyHouseholdId" type="button" role="menuitem" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">
+                  <i class="bi bi-clipboard text-slate-400"></i>Copy Household ID
+                </button>
+                <button id="signOutBtn" type="button" role="menuitem" class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50">
+                  <i class="bi bi-box-arrow-right"></i>Sign Out
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-        
-        <!-- Row 2: Month Navigation Bar -->
-        <div class="month-nav-bar d-flex w-100 align-items-center justify-content-between border-top pt-2 mt-1">
-          <button id="prevMonth" class="month-nav-btn" aria-label="Previous month">
-            <i class="bi bi-chevron-left"></i>
-          </button>
-          <span id="currentMonthDisplay" class="current-month fw-semibold text-center flex-grow-1 text-truncate">December 2026</span>
-          <button id="nextMonth" class="month-nav-btn" aria-label="Next month">
-            <i class="bi bi-chevron-right"></i>
-          </button>
-        </div>
-      </div>
 
-      <!-- Desktop: Single row layout (>= 768px) -->
-      <div class="d-none d-md-flex w-100 align-items-center justify-content-between gap-3">
-        <!-- Left: Identity -->
-        <div class="top-bar-left d-flex align-items-center gap-3">
-          <div class="household-info">
-            <span id="householdNameDisplayDesktop" class="household-name fw-semibold" style="font-size: 1.1rem;">Household</span>
-            <span id="userNameDisplayDesktop" class="user-name text-muted small">User</span>
-          </div>
-        </div>
-        
-        <!-- Center: Month Navigation -->
-        <div class="top-bar-center d-flex align-items-center justify-content-center gap-3 flex-shrink-0">
-          <button id="prevMonthDesktop" class="month-nav-btn" aria-label="Previous month">
-            <i class="bi bi-chevron-left"></i>
-          </button>
-          <span id="currentMonthDisplayDesktop" class="current-month fw-semibold text-center" style="min-width: 140px;">December 2026</span>
-          <button id="nextMonthDesktop" class="month-nav-btn" aria-label="Next month">
-            <i class="bi bi-chevron-right"></i>
-          </button>
-        </div>
-        
-        <!-- Right: Actions -->
-        <div class="top-bar-right d-flex align-items-center gap-2 flex-shrink-0">
-          <button id="exportCsvBtn" class="btn btn-sm export-btn" aria-label="Export CSV" style="white-space: nowrap;">
-            <i class="bi bi-download me-1"></i>Export CSV
-          </button>
-          <button id="desktopAddExpense" class="btn btn-sm btn-primary" aria-label="Add Expense" style="white-space: nowrap;">
-            <i class="bi bi-plus-lg me-1"></i>Add Expense
-          </button>
-          <button id="themeToggleDesktop" class="theme-toggle" aria-label="Toggle dark/light theme" title="Toggle theme">
-            <i class="bi bi-sun sun-icon"></i>
-            <i class="bi bi-moon moon-icon"></i>
-          </button>
-          <div class="dropdown">
-            <button class="icon-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account">
-              <i class="bi bi-person-circle"></i>
+          <!-- Month Navigation -->
+          <div class="order-3 flex w-full items-center justify-between gap-2 border-t border-slate-100 pt-2 dark:border-slate-800 md:order-2 md:mx-auto md:w-auto md:justify-center md:border-0 md:pt-0">
+            <button id="prevMonth" type="button" class="icon-btn h-9 w-9" aria-label="Previous month">
+              <i class="bi bi-chevron-left"></i>
             </button>
-            <ul class="dropdown-menu dropdown-menu-end">
-              <li><span class="dropdown-item-text" id="dropdownHouseholdNameDesktop">Household</span></li>
-              <li><span class="dropdown-item-text small text-muted" id="dropdownHouseholdIdDesktop">ID: XXXXXXXX</span></li>
-              <li><button id="copyHouseholdIdDesktop" class="dropdown-item"><i class="bi bi-clipboard me-2"></i>Copy Household ID</button></li>
-              <li><hr class="dropdown-divider"></li>
-              <li><button id="signOutBtnDesktop" class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Sign Out</button></li>
-            </ul>
+            <span id="currentMonthDisplay" class="min-w-0 flex-1 truncate text-center text-sm font-semibold md:w-40 md:flex-none md:text-base lg:w-44">December 2026</span>
+            <button id="nextMonth" type="button" class="icon-btn h-9 w-9" aria-label="Next month">
+              <i class="bi bi-chevron-right"></i>
+            </button>
           </div>
         </div>
-      </div>
-    </header>
-    
-    <!-- Main Content -->
-    <main class="main-content">
-      <!-- KPI Cards -->
-      <div class="kpi-grid">
-        <div class="kpi-card primary">
-          <div class="kpi-label">Total Spent</div>
-          <div id="kpiTotal" class="kpi-value">₱0.00</div>
-        </div>
-        <div class="kpi-card info">
-          <div class="kpi-label">Daily Average</div>
-          <div id="kpiDailyAvg" class="kpi-value">₱0.00</div>
-        </div>
-        <div class="kpi-card danger">
-          <div class="kpi-label">Top Category</div>
-          <div id="kpiTopCategory" class="kpi-value">—</div>
-        </div>
-        <div class="kpi-card success">
-          <div class="kpi-label">Transactions</div>
-          <div id="kpiCount" class="kpi-value">0</div>
-        </div>
-      </div>
-      
-      <!-- Charts -->
-      <div class="charts-section">
-        <div class="chart-card">
-          <h6>By Category</h6>
-          <div class="chart-wrapper">
-            <canvas id="categoryChart"></canvas>
+      </header>
+
+      <!-- Main Content -->
+      <main class="mx-auto w-full max-w-7xl flex-1 px-3 pb-28 pt-4 sm:px-4 sm:pt-5 md:px-6 md:pb-10 md:pt-6">
+
+        <!-- KPI Cards -->
+        <section class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 lg:grid-cols-4 lg:gap-4" aria-label="Monthly summary">
+          <div class="card p-4 sm:p-5">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Spent</p>
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+                <i class="bi bi-cash-stack"></i>
+              </span>
+            </div>
+            <p id="kpiTotal" class="mt-2 text-lg font-bold leading-tight tracking-tight text-brand-600 tabular-nums dark:text-brand-300 sm:text-2xl">₱0.00</p>
           </div>
-          <div id="categoryLegend" class="category-legend"></div>
-        </div>
-        <div class="chart-card">
-          <h6>Daily Spending</h6>
-          <div class="chart-wrapper">
-            <canvas id="dailyChart"></canvas>
+          <div class="card p-4 sm:p-5">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Daily Average</p>
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300">
+                <i class="bi bi-graph-up"></i>
+              </span>
+            </div>
+            <p id="kpiDailyAvg" class="mt-2 text-lg font-bold leading-tight tracking-tight text-sky-600 tabular-nums dark:text-sky-300 sm:text-2xl">₱0.00</p>
           </div>
-        </div>
-        <div class="chart-card full-width">
-          <h6>6-Month Trend</h6>
-          <div class="chart-wrapper">
-            <canvas id="trendChart"></canvas>
+          <div class="card p-4 sm:p-5">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Top Category</p>
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">
+                <i class="bi bi-pie-chart"></i>
+              </span>
+            </div>
+            <p id="kpiTopCategory" class="mt-2 break-words text-base font-bold leading-snug tracking-tight text-rose-600 dark:text-rose-300 sm:text-xl lg:text-2xl">—</p>
           </div>
-        </div>
-      </div>
-      
-      <!-- Filters -->
-      <div class="filters-card">
-        <div class="filters-row">
-          <div class="filter-group">
-            <label for="filterCategory" class="form-label small text-muted text-uppercase">Category</label>
-            <select id="filterCategory" class="form-select form-select-sm"></select>
+          <div class="card p-4 sm:p-5">
+            <div class="flex items-start justify-between gap-2">
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Transactions</p>
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300">
+                <i class="bi bi-receipt"></i>
+              </span>
+            </div>
+            <p id="kpiCount" class="mt-2 text-lg font-bold leading-tight tracking-tight text-emerald-600 tabular-nums dark:text-emerald-300 sm:text-2xl">0</p>
           </div>
-          <div class="filter-group">
-            <label for="filterWallet" class="form-label small text-muted text-uppercase">Wallet</label>
-            <select id="filterWallet" class="form-select form-select-sm"></select>
+        </section>
+
+        <!-- Charts -->
+        <section class="mb-4 grid grid-cols-1 gap-3 sm:mb-5 md:grid-cols-2 md:gap-4" aria-label="Spending charts">
+          <div class="card flex flex-col p-4 sm:p-5">
+            <h2 class="mb-3 text-sm font-semibold">By Category</h2>
+            <div class="relative min-h-56 w-full flex-1">
+              <canvas id="categoryChart"></canvas>
+            </div>
+            <div id="categoryLegend" class="mt-3 flex flex-wrap gap-1.5"></div>
           </div>
-          <div class="filter-group">
-            <label for="filterAddedBy" class="form-label small text-muted text-uppercase">Added By</label>
-            <select id="filterAddedBy" class="form-select form-select-sm"></select>
+          <div class="card flex flex-col p-4 sm:p-5">
+            <h2 class="mb-3 text-sm font-semibold">Daily Spending</h2>
+            <div class="relative min-h-56 w-full flex-1">
+              <canvas id="dailyChart"></canvas>
+            </div>
           </div>
-        </div>
-      </div>
-      
-      <!-- Transaction List -->
-      <div class="transactions-card">
-        <div class="transactions-header d-flex align-items-center justify-content-between">
-          <h6 class="mb-0">Transactions</h6>
-          <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
-            <i class="bi bi-plus-lg me-1"></i>Add
-          </button>
-        </div>
-        <div id="transactionList"></div>
-      </div>
-    </main>
-    
-    <!-- FAB (Mobile) -->
-    <div class="fab-container d-lg-none">
-      <button id="fabAddExpense" class="fab" aria-label="Add Expense">
+          <div class="card p-4 sm:p-5 md:col-span-2">
+            <h2 class="mb-3 text-sm font-semibold">6-Month Trend</h2>
+            <div class="relative h-56 w-full sm:h-64 lg:h-72">
+              <canvas id="trendChart"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <!-- Filters -->
+        <section class="card mb-4 p-4 sm:mb-5 sm:p-5" aria-label="Transaction filters">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+            <div>
+              <label for="filterCategory" class="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Category</label>
+              <select id="filterCategory" class="select-field"></select>
+            </div>
+            <div>
+              <label for="filterWallet" class="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Wallet</label>
+              <select id="filterWallet" class="select-field"></select>
+            </div>
+            <div>
+              <label for="filterAddedBy" class="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Added By</label>
+              <select id="filterAddedBy" class="select-field"></select>
+            </div>
+          </div>
+        </section>
+
+        <!-- Transaction List -->
+        <section class="card overflow-hidden" aria-label="Transactions">
+          <div class="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3.5 dark:border-slate-800 sm:px-5">
+            <div class="flex items-center gap-2">
+              <h2 class="text-base font-semibold">Transactions</h2>
+              <span id="transactionCountBadge" class="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">0</span>
+            </div>
+            <button type="button" class="btn-primary px-3 py-2 text-xs" data-action="open-add-expense">
+              <i class="bi bi-plus-lg"></i>Add
+            </button>
+          </div>
+          <div id="transactionList"></div>
+        </section>
+      </main>
+
+      <!-- FAB (Mobile) -->
+      <button id="fabAddExpense" type="button" class="fab-safe fixed z-40 flex h-14 w-14 items-center justify-center rounded-full bg-brand-500 text-2xl text-white shadow-lg shadow-brand-500/40 transition hover:bg-brand-600 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 md:hidden" aria-label="Add Expense">
         <i class="bi bi-plus"></i>
       </button>
-    </div>
-    
-    <!-- Recurring Bills Drawer (Offcanvas) -->
-    <div class="offcanvas offcanvas-bottom" tabindex="-1" id="recurringDrawer" aria-labelledby="recurringDrawerLabel">
-      <div class="offcanvas-header">
-        <h5 id="recurringDrawerLabel" class="mb-0">Recurring Bills</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
-      </div>
-      <div class="offcanvas-body" id="recurringBillsList"></div>
-      <div class="p-3 border-top">
-        <button class="btn btn-outline-primary w-100" data-bs-toggle="modal" data-bs-target="#addRecurringModal" data-bs-dismiss="offcanvas">
-          <i class="bi bi-plus-lg me-2"></i>Add Recurring Bill
-        </button>
+
+      <!-- Recurring Bills Drawer -->
+      <div id="recurringDrawer" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="recurringDrawerLabel">
+        <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm animate-fade-in" data-close-layer="recurringDrawer"></div>
+        <div class="absolute inset-x-0 bottom-0 flex max-h-[82dvh] animate-sheet-up flex-col overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:max-h-none sm:w-full sm:max-w-md sm:animate-pop-in sm:rounded-none sm:border-l sm:border-t-0">
+          <div class="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+            <div class="flex items-center gap-2.5">
+              <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+                <i class="bi bi-calendar-check"></i>
+              </span>
+              <h2 id="recurringDrawerLabel" class="text-base font-semibold">Recurring Bills</h2>
+            </div>
+            <button type="button" class="icon-btn h-9 w-9" data-close-layer="recurringDrawer" aria-label="Close">
+              <i class="bi bi-x-lg text-sm"></i>
+            </button>
+          </div>
+          <div id="recurringBillsList" class="min-h-0 flex-1 space-y-2 overflow-y-auto p-4"></div>
+          <div class="shrink-0 border-t border-slate-100 px-4 pt-4 pb-safe dark:border-slate-800">
+            <button type="button" class="btn-outline w-full" data-action="open-add-recurring">
+              <i class="bi bi-plus-lg"></i>Add Recurring Bill
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
-  
+
   <!-- Add/Edit Expense Modal -->
-  <div class="modal fade" id="addExpenseModal" tabindex="-1" aria-labelledby="expenseModalTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="expenseModalTitle">Add Expense</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+  <div id="addExpenseModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="expenseModalTitle">
+    <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm animate-fade-in" data-close-layer="addExpenseModal"></div>
+    <div class="pointer-events-none absolute inset-0 flex items-end justify-center sm:items-center sm:p-4">
+      <div class="pointer-events-auto relative flex max-h-[92dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:max-h-[90vh] sm:max-w-lg sm:animate-pop-in sm:rounded-2xl">
+        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+          <h2 class="text-base font-semibold sm:text-lg" id="expenseModalTitle">Add Expense</h2>
+          <button type="button" class="icon-btn h-9 w-9" data-close-layer="addExpenseModal" aria-label="Close">
+            <i class="bi bi-x-lg text-sm"></i>
+          </button>
         </div>
-        <form id="expenseForm" class="needs-validation" novalidate>
+        <form id="expenseForm" class="flex min-h-0 flex-1 flex-col" novalidate>
           <input type="hidden" id="expenseId">
-          <div class="modal-body">
-            <div class="mb-3">
-              <label for="expenseAmount" class="form-label">Amount <span class="text-danger">*</span></label>
-              <input type="number" class="form-control form-control-lg" id="expenseAmount" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required autocomplete="off">
-              <div class="invalid-feedback">Please enter an amount</div>
+          <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div>
+              <label for="expenseAmount" class="field-label">Amount <span class="text-rose-500">*</span></label>
+              <div class="relative">
+                <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-lg font-semibold text-slate-400">₱</span>
+                <input type="number" class="field-input pl-9 text-2xl font-bold tabular-nums" id="expenseAmount" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required autocomplete="off" data-autofocus>
+              </div>
             </div>
-            
-            <div class="mb-3">
-              <label class="form-label">Category <span class="text-danger">*</span></label>
-              <input type="hidden" id="expenseCategory" required>
-              <div class="invalid-feedback">Please select a category</div>
-              <div id="expenseCategoryPills" class="pills-container"></div>
+
+            <div>
+              <label class="field-label">Category <span class="text-rose-500">*</span></label>
+              <input type="hidden" id="expenseCategory">
+              <div id="expenseCategoryPills" class="flex flex-wrap gap-2"></div>
             </div>
-            
-            <div class="mb-3">
-              <label class="form-label">Wallet <span class="text-danger">*</span></label>
-              <input type="hidden" id="expenseWallet" required>
-              <div class="invalid-feedback">Please select a wallet</div>
-              <div id="expenseWalletPills" class="pills-container"></div>
+
+            <div>
+              <label class="field-label">Wallet <span class="text-rose-500">*</span></label>
+              <input type="hidden" id="expenseWallet">
+              <div id="expenseWalletPills" class="flex flex-wrap gap-2"></div>
             </div>
-            
-            <div class="mb-3">
-              <label for="expenseDate" class="form-label">Date <span class="text-danger">*</span></label>
-              <input type="date" class="form-control" id="expenseDate" required>
-              <div class="invalid-feedback">Please select a date</div>
-            </div>
-            
-            <div class="mb-3">
-              <label for="expenseNote" class="form-label">Note (optional)</label>
-              <input type="text" class="form-control" id="expenseNote" placeholder="What was this for?" maxlength="100">
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label for="expenseDate" class="field-label">Date <span class="text-rose-500">*</span></label>
+                <input type="date" class="field-input" id="expenseDate" required>
+              </div>
+              <div>
+                <label for="expenseNote" class="field-label">Note <span class="font-normal text-slate-400">(optional)</span></label>
+                <input type="text" class="field-input" id="expenseNote" placeholder="What was this for?" maxlength="100">
+              </div>
             </div>
           </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-            <button type="submit" class="btn btn-primary">
-              <i class="bi bi-check-lg me-1"></i><span id="expenseSubmitBtn">Save</span>
+          <div class="flex shrink-0 gap-3 border-t border-slate-100 px-5 pt-4 pb-safe dark:border-slate-800">
+            <button type="button" class="btn-secondary flex-1" data-close-layer="addExpenseModal">Cancel</button>
+            <button type="submit" class="btn-primary flex-1">
+              <i class="bi bi-check-lg"></i><span id="expenseSubmitBtn">Save</span>
             </button>
           </div>
         </form>
       </div>
     </div>
   </div>
-  
+
   <!-- Add Recurring Bill Modal -->
-  <div class="modal fade" id="addRecurringModal" tabindex="-1" aria-labelledby="recurringModalTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="recurringModalTitle">Add Recurring Bill</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+  <div id="addRecurringModal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="recurringModalTitle">
+    <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm animate-fade-in" data-close-layer="addRecurringModal"></div>
+    <div class="pointer-events-none absolute inset-0 flex items-end justify-center sm:items-center sm:p-4">
+      <div class="pointer-events-auto relative flex max-h-[92dvh] w-full animate-sheet-up flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 sm:max-h-[90vh] sm:max-w-lg sm:animate-pop-in sm:rounded-2xl">
+        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+          <h2 class="text-base font-semibold sm:text-lg" id="recurringModalTitle">Add Recurring Bill</h2>
+          <button type="button" class="icon-btn h-9 w-9" data-close-layer="addRecurringModal" aria-label="Close">
+            <i class="bi bi-x-lg text-sm"></i>
+          </button>
         </div>
-        <form id="recurringForm" class="needs-validation" novalidate>
-          <div class="modal-body">
-            <div class="mb-3">
-              <label for="recurringName" class="form-label">Bill Name <span class="text-danger">*</span></label>
-              <input type="text" class="form-control" id="recurringName" placeholder="e.g., Internet, Electric, Water" required maxlength="50">
-              <div class="invalid-feedback">Please enter a name</div>
+        <form id="recurringForm" class="flex min-h-0 flex-1 flex-col" novalidate>
+          <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div>
+              <label for="recurringName" class="field-label">Bill Name <span class="text-rose-500">*</span></label>
+              <input type="text" class="field-input" id="recurringName" placeholder="e.g., Internet, Electric, Water" required maxlength="50" data-autofocus>
             </div>
-            
-            <div class="mb-3">
-              <label for="recurringAmount" class="form-label">Amount <span class="text-danger">*</span></label>
-              <input type="number" class="form-control" id="recurringAmount" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required>
-              <div class="invalid-feedback">Please enter an amount</div>
+            <div>
+              <label for="recurringAmount" class="field-label">Amount <span class="text-rose-500">*</span></label>
+              <div class="relative">
+                <span class="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-base font-semibold text-slate-400">₱</span>
+                <input type="number" class="field-input pl-9 font-semibold tabular-nums" id="recurringAmount" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required>
+              </div>
             </div>
-            
-            <div class="mb-3">
-              <label class="form-label">Category <span class="text-danger">*</span></label>
-              <input type="hidden" id="recurringCategory" required>
-              <div class="invalid-feedback">Please select a category</div>
-              <div id="recurringCategoryPills" class="pills-container"></div>
+            <div>
+              <label class="field-label">Category <span class="text-rose-500">*</span></label>
+              <input type="hidden" id="recurringCategory">
+              <div id="recurringCategoryPills" class="flex flex-wrap gap-2"></div>
             </div>
-            
-            <div class="mb-3">
-              <label class="form-label">Wallet <span class="text-danger">*</span></label>
-              <input type="hidden" id="recurringWallet" required>
-              <div class="invalid-feedback">Please select a wallet</div>
-              <div id="recurringWalletPills" class="pills-container"></div>
+            <div>
+              <label class="field-label">Wallet <span class="text-rose-500">*</span></label>
+              <input type="hidden" id="recurringWallet">
+              <div id="recurringWalletPills" class="flex flex-wrap gap-2"></div>
             </div>
-            
-            <div class="mb-3">
-              <label for="recurringNote" class="form-label">Note (optional)</label>
-              <input type="text" class="form-control" id="recurringNote" placeholder="Additional details" maxlength="100">
+            <div>
+              <label for="recurringNote" class="field-label">Note <span class="font-normal text-slate-400">(optional)</span></label>
+              <input type="text" class="field-input" id="recurringNote" placeholder="Additional details" maxlength="100">
             </div>
           </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-            <button type="submit" class="btn btn-primary">Save Recurring Bill</button>
+          <div class="flex shrink-0 gap-3 border-t border-slate-100 px-5 pt-4 pb-safe dark:border-slate-800">
+            <button type="button" class="btn-secondary flex-1" data-close-layer="addRecurringModal">Cancel</button>
+            <button type="submit" class="btn-primary flex-1">Save Recurring Bill</button>
           </div>
         </form>
       </div>
     </div>
   </div>
-  
-  <!-- Bootstrap 5 JS (CDN) -->
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-  
+
   <!-- App Entry Point -->
   <script type="module" src="js/app.js"></script>
-  
-  <!-- Service Worker Registration -->
+
+  <!-- Service Worker Registration & PWA install prompt -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
@@ -373,7 +485,7 @@
           .catch(err => console.log('SW registration failed:', err));
       });
     }
-    
+
     // PWA install prompt
     let deferredPrompt;
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -381,27 +493,29 @@
       deferredPrompt = e;
       showInstallBanner();
     });
-    
+
     function showInstallBanner() {
       if (document.getElementById('pwaInstallBanner')) return;
       const banner = document.createElement('div');
       banner.id = 'pwaInstallBanner';
-      banner.className = 'pwa-install-banner';
+      banner.className = 'fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-sm flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl animate-pop-in dark:border-slate-700 dark:bg-slate-900 sm:bottom-6 sm:left-6 sm:right-auto sm:mx-0';
       banner.innerHTML = `
-        <div class="d-flex align-items-start gap-3">
-          <i class="bi bi-phone text-primary" style="font-size: 1.5rem; margin-top: 0.25rem;"></i>
-          <div class="flex-grow-1">
-            <h6 class="mb-1">Install GastosLog</h6>
-            <p class="small text-muted mb-2">Add to home screen for quick access</p>
+        <div class="flex items-start gap-3">
+          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-lg text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+            <i class="bi bi-phone"></i>
           </div>
-          <div class="d-flex gap-2">
-            <button class="btn btn-sm btn-primary" id="installBtn">Install</button>
-            <button class="btn btn-sm btn-outline-secondary" id="dismissBtn"><i class="bi bi-x"></i></button>
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-semibold">Install GastosLog</p>
+            <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Add to home screen for quick access</p>
           </div>
+        </div>
+        <div class="mt-3 flex gap-2">
+          <button type="button" class="btn-primary flex-1 px-3 py-2 text-xs" id="installBtn">Install</button>
+          <button type="button" class="btn-secondary px-3 py-2 text-xs" id="dismissBtn">Dismiss</button>
         </div>
       `;
       document.body.appendChild(banner);
-      
+
       document.getElementById('installBtn').addEventListener('click', async () => {
         banner.remove();
         if (deferredPrompt) {
@@ -411,7 +525,7 @@
           deferredPrompt = null;
         }
       });
-      
+
       document.getElementById('dismissBtn').addEventListener('click', () => {
         banner.remove();
       });

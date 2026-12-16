@@ -10,16 +10,12 @@ import {
   setDoc,
   getDoc,
   getDocs,
-  updateDoc,
   deleteDoc,
   query,
   where,
   orderBy,
-  limit,
-  writeBatch,
   runTransaction,
   serverTimestamp,
-  increment,
   collection
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { COLLECTIONS, STORAGE_KEYS } from "./constants.js";
@@ -48,24 +44,66 @@ function getCurrentUserName() {
 }
 
 /**
- * Format date as YYYY-MM-DD
+ * Format date as YYYY-MM-DD (local time, not UTC)
  */
 export function formatDateKey(date = new Date()) {
-  return date.toISOString().split("T")[0];
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 /**
- * Format month as YYYY-MM
+ * Format month as YYYY-MM (local time, not UTC)
  */
 export function formatMonthKey(date = new Date()) {
-  return date.toISOString().substring(0, 7);
+  return formatDateKey(date).slice(0, 7);
 }
 
 /**
  * Parse month key to Date (first day of month)
  */
 export function parseMonthKey(monthKey) {
-  return new Date(monthKey + "-01");
+  return new Date(monthKey + "-01T00:00:00");
+}
+
+/**
+ * Round to 2 decimals to avoid floating-point drift in summary totals
+ */
+function roundCurrency(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Apply an expense (direction 1 = add, -1 = remove) to a summary snapshot.
+ * Pure function: returns a NEW summary object, never mutates the input.
+ * Values are clamped at 0 so stale/missing summary data can't produce negatives.
+ * @param {Object|null} summary - Existing summary data or null
+ * @param {Object} expense - { amount, category, wallet }
+ * @param {1|-1} direction
+ */
+function applyExpenseToSummary(summary, expense, direction) {
+  const amount = Number(expense.amount) || 0;
+  const next = {
+    totalSpent: roundCurrency((Number(summary?.totalSpent) || 0) + direction * amount),
+    byCategory: { ...(summary?.byCategory || {}) },
+    byWallet: { ...(summary?.byWallet || {}) },
+    txCount: Math.max(0, (Number(summary?.txCount) || 0) + direction)
+  };
+
+  next.totalSpent = Math.max(0, next.totalSpent);
+
+  const adjust = (map, key) => {
+    if (!key) return;
+    const updated = roundCurrency((Number(map[key]) || 0) + direction * amount);
+    if (updated <= 0) delete map[key];
+    else map[key] = updated;
+  };
+
+  adjust(next.byCategory, expense.category);
+  adjust(next.byWallet, expense.wallet);
+
+  return next;
 }
 
 /**
@@ -80,12 +118,13 @@ export async function addExpense(expense) {
   
   if (!householdId || !uid) throw new Error("Not authenticated or no household selected");
   
-  const monthKey = expense.monthKey || formatMonthKey(new Date(expense.date));
+  const monthKey = expense.monthKey
+    || (expense.date ? String(expense.date).slice(0, 7) : formatMonthKey());
   const expenseRef = doc(collection(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.EXPENSES));
   const summaryRef = doc(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.SUMMARIES, monthKey);
   
   const expenseData = {
-    amount: Number(expense.amount),
+    amount: roundCurrency(Number(expense.amount)),
     category: expense.category,
     wallet: expense.wallet,
     note: expense.note || "",
@@ -97,27 +136,16 @@ export async function addExpense(expense) {
   };
   
   await runTransaction(db, async (transaction) => {
-    // Add expense
-    transaction.set(expenseRef, expenseData);
-    
-    // Update summary atomically
+    // Firestore transactions require ALL reads before ANY writes
     const summarySnap = await transaction.get(summaryRef);
-    if (summarySnap.exists()) {
-      const data = summarySnap.data();
-      transaction.update(summaryRef, {
-        totalSpent: increment(expenseData.amount),
-        [`byCategory.${expenseData.category}`]: increment(expenseData.amount),
-        [`byWallet.${expenseData.wallet}`]: increment(expenseData.amount),
-        txCount: increment(1)
-      });
-    } else {
-      transaction.set(summaryRef, {
-        totalSpent: expenseData.amount,
-        byCategory: { [expenseData.category]: expenseData.amount },
-        byWallet: { [expenseData.wallet]: expenseData.amount },
-        txCount: 1
-      });
-    }
+    const nextSummary = applyExpenseToSummary(
+      summarySnap.exists() ? summarySnap.data() : null,
+      expenseData,
+      1
+    );
+
+    transaction.set(expenseRef, expenseData);
+    transaction.set(summaryRef, nextSummary);
   });
   
   return expenseRef.id;
@@ -131,66 +159,63 @@ export async function addExpense(expense) {
 export async function updateExpense(expenseId, updates) {
   const householdId = getHouseholdId();
   const uid = getCurrentUid();
-  
+
   if (!householdId || !uid) throw new Error("Not authenticated or no household selected");
-  
+
   const expenseRef = doc(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.EXPENSES, expenseId);
   const expenseSnap = await getDoc(expenseRef);
-  
+
   if (!expenseSnap.exists()) throw new Error("Expense not found");
-  
+
   const oldData = expenseSnap.data();
-  const newAmount = updates.amount !== undefined ? Number(updates.amount) : oldData.amount;
+  const newAmount = updates.amount !== undefined ? roundCurrency(Number(updates.amount)) : oldData.amount;
   const newCategory = updates.category || oldData.category;
   const newWallet = updates.wallet || oldData.wallet;
-  const monthKey = oldData.monthKey;
-  const summaryRef = doc(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.SUMMARIES, monthKey);
-  
-  const amountDiff = newAmount - oldData.amount;
-  const categoryChanged = newCategory !== oldData.category;
-  const walletChanged = newWallet !== oldData.wallet;
-  
+  const newDate = updates.date || oldData.date;
+  const oldMonthKey = oldData.monthKey || String(oldData.date).slice(0, 7);
+  const newMonthKey = updates.monthKey || String(newDate).slice(0, 7);
+  const monthChanged = oldMonthKey !== newMonthKey;
+
+  const oldSummaryRef = doc(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.SUMMARIES, oldMonthKey);
+  const newSummaryRef = monthChanged
+    ? doc(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.SUMMARIES, newMonthKey)
+    : oldSummaryRef;
+
+  const newExpense = { amount: newAmount, category: newCategory, wallet: newWallet };
+
   await runTransaction(db, async (transaction) => {
-    // Update expense
+    // Firestore transactions require ALL reads before ANY writes
+    const oldSummarySnap = await transaction.get(oldSummaryRef);
+    const newSummarySnap = monthChanged ? await transaction.get(newSummaryRef) : oldSummarySnap;
+
+    // Update expense (monthKey follows the edited date)
     transaction.update(expenseRef, {
       ...updates,
       amount: newAmount,
       category: newCategory,
-      wallet: newWallet
+      wallet: newWallet,
+      monthKey: newMonthKey
     });
-    
-    // Adjust summary
-    const summaryUpdates = {};
-    // Total spent always adjusts by amountDiff
-    if (amountDiff !== 0) {
-      summaryUpdates.totalSpent = increment(amountDiff);
+
+    if (!monthChanged) {
+      const base = oldSummarySnap.exists() ? oldSummarySnap.data() : null;
+      const nextSummary = base
+        ? applyExpenseToSummary(applyExpenseToSummary(base, oldData, -1), newExpense, 1)
+        : applyExpenseToSummary(null, newExpense, 1);
+      transaction.set(oldSummaryRef, nextSummary);
+      return;
     }
-    
-    // Category adjustments
-    if (categoryChanged) {
-      // Decrement old category by old amount
-      summaryUpdates[`byCategory.${oldData.category}`] = increment(-oldData.amount);
-      // Increment new category by new amount
-      summaryUpdates[`byCategory.${newCategory}`] = increment(newAmount);
-    } else if (amountDiff !== 0) {
-      // Category unchanged, adjust by amountDiff
-      summaryUpdates[`byCategory.${newCategory}`] = increment(amountDiff);
+
+    // Date moved to another month: remove from the old summary, add to the new one
+    if (oldSummarySnap.exists()) {
+      transaction.set(oldSummaryRef, applyExpenseToSummary(oldSummarySnap.data(), oldData, -1));
     }
-    
-    // Wallet adjustments
-    if (walletChanged) {
-      // Decrement old wallet by old amount
-      summaryUpdates[`byWallet.${oldData.wallet}`] = increment(-oldData.amount);
-      // Increment new wallet by new amount
-      summaryUpdates[`byWallet.${newWallet}`] = increment(newAmount);
-    } else if (amountDiff !== 0) {
-      // Wallet unchanged, adjust by amountDiff
-      summaryUpdates[`byWallet.${newWallet}`] = increment(amountDiff);
-    }
-    
-    if (Object.keys(summaryUpdates).length > 0) {
-      transaction.update(summaryRef, summaryUpdates);
-    }
+    const nextNewSummary = applyExpenseToSummary(
+      newSummarySnap.exists() ? newSummarySnap.data() : null,
+      newExpense,
+      1
+    );
+    transaction.set(newSummaryRef, nextNewSummary);
   });
 }
 
@@ -200,29 +225,27 @@ export async function updateExpense(expenseId, updates) {
  */
 export async function deleteExpense(expenseId) {
   const householdId = getHouseholdId();
-  
+
   if (!householdId) throw new Error("No household selected");
-  
+
   const expenseRef = doc(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.EXPENSES, expenseId);
   const expenseSnap = await getDoc(expenseRef);
-  
+
   if (!expenseSnap.exists()) throw new Error("Expense not found");
-  
+
   const data = expenseSnap.data();
-  const monthKey = data.monthKey;
+  const monthKey = data.monthKey || String(data.date).slice(0, 7);
   const summaryRef = doc(db, COLLECTIONS.HOUSEHOLDS, householdId, COLLECTIONS.SUMMARIES, monthKey);
-  
+
   await runTransaction(db, async (transaction) => {
-    // Delete expense
+    // Firestore transactions require ALL reads before ANY writes
+    const summarySnap = await transaction.get(summaryRef);
+
     transaction.delete(expenseRef);
-    
-    // Update summary
-    transaction.update(summaryRef, {
-      totalSpent: increment(-data.amount),
-      [`byCategory.${data.category}`]: increment(-data.amount),
-      [`byWallet.${data.wallet}`]: increment(-data.amount),
-      txCount: increment(-1)
-    });
+
+    if (summarySnap.exists()) {
+      transaction.set(summaryRef, applyExpenseToSummary(summarySnap.data(), data, -1));
+    }
   });
 }
 

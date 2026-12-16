@@ -17,7 +17,7 @@ A mobile-first, installable Progressive Web App (PWA) for tracking daily househo
 
 | Layer | Technology |
 |-------|------------|
-| Frontend | Plain HTML5, CSS3, Bootstrap 5 (CDN), Vanilla ES6+ JS Modules |
+| Frontend | Plain HTML5, Tailwind CSS 3 (Play CDN, no build step), Vanilla ES6+ JS Modules |
 | Charts | Chart.js (CDN) |
 | Backend | Firebase Auth + Cloud Firestore (Modular SDK v11 via CDN) |
 | Hosting | Netlify (static files) |
@@ -33,7 +33,7 @@ gastoslog/
 ├── sw.js                # Service worker
 ├── firestore.rules      # Firestore security rules
 ├── css/
-│   └── style.css        # Custom styles
+│   └── style.css        # Minimal helpers (safe areas, scrollbars, print)
 └── js/
     ├── app.js           # Main app logic (UI, events, charts integration)
     ├── auth.js          # Authentication & household management
@@ -187,7 +187,7 @@ export const WALLETS = [
 ```
 
 ### Colors
-Update `CATEGORY_COLORS` in `js/constants.js` and CSS variables in `css/style.css`.
+Update `CATEGORY_COLORS` in `js/constants.js` and the `brand` palette in the Tailwind config inside `index.html`.
 
 ## 📱 PWA Installation
 
