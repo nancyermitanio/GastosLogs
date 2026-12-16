@@ -75,10 +75,12 @@ input[type="number"] {
 @media print {
   .no-print,
   header,
-  #fabAddExpense,
+  #fabAddTransaction,
   #recurringDrawer,
-  #addExpenseModal,
-  #addRecurringModal,
+  #categoryDrawer,
+  #transactionModal,
+  #recurringModal,
+  #categoryModal,
   #loadingOverlay,
   #toastContainer,
   #pwaInstallBanner {

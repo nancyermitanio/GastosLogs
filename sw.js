@@ -3,7 +3,7 @@
  * Caches app shell for offline use
  */
 
-const CACHE_NAME = 'gastoslog-v5';
+const CACHE_NAME = 'gastoslog-v6';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   '/js/app.js',
   '/js/auth.js',
   '/js/db.js',
+  '/js/categories.js',
   '/js/charts.js',
   '/js/firebase-config.js',
   '/js/constants.js',

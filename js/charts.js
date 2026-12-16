@@ -1,29 +1,19 @@
 /**
  * Charts Module
- * Chart.js initialization and dynamic updates for expense visualizations
+ * Chart.js views for the cashflow dashboard:
+ *  - category breakdown (doughnut, expense or income)
+ *  - daily cashflow (grouped bars, money in vs money out)
+ *  - 6-month cashflow trend (bars + net line)
  */
 
-import { CATEGORY_COLORS, CATEGORIES } from "./constants.js";
-
-// Map category name -> id for color lookup
-const CATEGORY_NAME_TO_ID = Object.fromEntries(CATEGORIES.map(c => [c.name, c.id]));
+const INCOME_COLOR = "#10B981";
+const EXPENSE_COLOR = "#F43F5E";
+const NET_COLOR = "#439CD1";
 
 let categoryChart = null;
 let dailyChart = null;
 let trendChart = null;
 
-/**
- * Resolve a stored category value (id or legacy name) to a color-map key
- */
-function resolveCategoryId(key) {
-  if (CATEGORY_COLORS[key]) return key;
-  if (CATEGORY_NAME_TO_ID[key]) return CATEGORY_NAME_TO_ID[key];
-  return String(key || "").toLowerCase().replace(/[^a-z]/g, "");
-}
-
-/**
- * Theme-aware chart colors (tailwind slate palette)
- */
 function getThemeColors() {
   const isDark = document.documentElement.classList.contains("dark");
   return {
@@ -32,22 +22,34 @@ function getThemeColors() {
   };
 }
 
-/**
- * Initialize all charts (guards against duplicate initialization)
- */
+function currency(value) {
+  return `₱${Number(value || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function legendOptions(colors) {
+  return {
+    display: true,
+    position: "top",
+    align: "end",
+    labels: {
+      color: colors.text,
+      boxWidth: 8,
+      boxHeight: 8,
+      usePointStyle: true,
+      pointStyle: "circle",
+      padding: 12
+    }
+  };
+}
+
+/** Initialize all charts (safe to call repeatedly) */
 export function initCharts() {
-  // Guard: if charts already exist, skip initialization
-  if (categoryChart && dailyChart && trendChart) {
-    return;
-  }
+  if (categoryChart && dailyChart && trendChart) return;
   initCategoryChart();
   initDailyChart();
   initTrendChart();
 }
 
-/**
- * Initialize category donut chart
- */
 function initCategoryChart() {
   const ctx = document.getElementById("categoryChart");
   if (!ctx) return;
@@ -66,19 +68,16 @@ function initCategoryChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      cutout: "65%",
+      cutout: "68%",
       plugins: {
-        legend: {
-          display: false
-        },
+        legend: { display: false },
         tooltip: {
           callbacks: {
-            label: (context) => {
-              const label = context.label || "";
-              const value = context.raw || 0;
-              const total = context.dataset.data.reduce((a, b) => a + b, 0);
-              const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-              return `${label}: ₱${value.toLocaleString("en-PH", { minimumFractionDigits: 2 })} (${percentage}%)`;
+            label: context => {
+              const value = Number(context.raw) || 0;
+              const total = context.dataset.data.reduce((sum, item) => sum + (Number(item) || 0), 0);
+              const share = total > 0 ? ((value / total) * 100).toFixed(1) : "0.0";
+              return `${context.label}: ${currency(value)} (${share}%)`;
             }
           }
         }
@@ -87,9 +86,6 @@ function initCategoryChart() {
   });
 }
 
-/**
- * Initialize daily spending bar chart
- */
 function initDailyChart() {
   const ctx = document.getElementById("dailyChart");
   if (!ctx) return;
@@ -99,24 +95,35 @@ function initDailyChart() {
     type: "bar",
     data: {
       labels: [],
-      datasets: [{
-        label: "Daily Spending",
-        data: [],
-        backgroundColor: "rgba(67, 156, 209, 0.8)",
-        borderColor: "rgb(67, 156, 209)",
-        borderWidth: 1,
-        borderRadius: 4,
-        borderSkipped: false
-      }]
+      datasets: [
+        {
+          label: "Money in",
+          data: [],
+          backgroundColor: "rgba(16, 185, 129, 0.85)",
+          borderColor: INCOME_COLOR,
+          borderWidth: 1,
+          borderRadius: 4,
+          borderSkipped: false
+        },
+        {
+          label: "Money out",
+          data: [],
+          backgroundColor: "rgba(244, 63, 94, 0.8)",
+          borderColor: EXPENSE_COLOR,
+          borderWidth: 1,
+          borderRadius: 4,
+          borderSkipped: false
+        }
+      ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: false },
+        legend: legendOptions(colors),
         tooltip: {
           callbacks: {
-            label: (context) => `₱${context.raw.toLocaleString("en-PH", { minimumFractionDigits: 2 })}`
+            label: context => `${context.dataset.label}: ${currency(context.raw)}`
           }
         }
       },
@@ -135,7 +142,7 @@ function initDailyChart() {
           grid: { color: colors.grid },
           ticks: {
             color: colors.text,
-            callback: (value) => `₱${value.toLocaleString("en-PH")}`
+            callback: value => `₱${Number(value).toLocaleString("en-PH")}`
           }
         }
       }
@@ -143,38 +150,58 @@ function initDailyChart() {
   });
 }
 
-/**
- * Initialize 6-month trend line chart
- */
 function initTrendChart() {
   const ctx = document.getElementById("trendChart");
   if (!ctx) return;
   const colors = getThemeColors();
 
   trendChart = new Chart(ctx, {
-    type: "line",
+    type: "bar",
     data: {
       labels: [],
-      datasets: [{
-        label: "Monthly Total",
-        data: [],
-        fill: true,
-        backgroundColor: "rgba(67, 156, 209, 0.1)",
-        borderColor: "rgb(67, 156, 209)",
-        borderWidth: 2,
-        tension: 0.3,
-        pointRadius: 4,
-        pointHoverRadius: 6
-      }]
+      datasets: [
+        {
+          type: "bar",
+          label: "Income",
+          data: [],
+          backgroundColor: "rgba(16, 185, 129, 0.85)",
+          borderRadius: 4,
+          borderSkipped: false,
+          order: 2
+        },
+        {
+          type: "bar",
+          label: "Expenses",
+          data: [],
+          backgroundColor: "rgba(244, 63, 94, 0.8)",
+          borderRadius: 4,
+          borderSkipped: false,
+          order: 2
+        },
+        {
+          type: "line",
+          label: "Net cashflow",
+          data: [],
+          borderColor: NET_COLOR,
+          backgroundColor: NET_COLOR,
+          borderWidth: 2,
+          tension: 0.3,
+          pointRadius: 3,
+          pointHoverRadius: 5,
+          fill: false,
+          order: 1
+        }
+      ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: { display: false },
+        legend: legendOptions(colors),
         tooltip: {
           callbacks: {
-            label: (context) => `₱${context.raw.toLocaleString("en-PH", { minimumFractionDigits: 2 })}`
+            label: context => `${context.dataset.label}: ${currency(context.raw)}`
           }
         }
       },
@@ -184,11 +211,11 @@ function initTrendChart() {
           ticks: { color: colors.text }
         },
         y: {
-          beginAtZero: true,
+          beginAtZero: false,
           grid: { color: colors.grid },
           ticks: {
             color: colors.text,
-            callback: (value) => `₱${value.toLocaleString("en-PH")}`
+            callback: value => `₱${Number(value).toLocaleString("en-PH")}`
           }
         }
       }
@@ -197,71 +224,63 @@ function initTrendChart() {
 }
 
 /**
- * Update category chart with new data
- * @param {Object} byCategory - Map of category -> total
+ * Update the category doughnut.
+ * @param {Array<{label: string, value: number, color: string}>} items
  */
-export function updateCategoryChart(byCategory) {
+export function updateCategoryChart(items = []) {
   if (!categoryChart) return;
 
-  const entries = Object.entries(byCategory || {}).sort((a, b) => b[1] - a[1]);
-  const labels = entries.map(([cat]) => cat);
-  const data = entries.map(([, val]) => val);
-  const colors = labels.map(cat => CATEGORY_COLORS[resolveCategoryId(cat)] || "#6C757D");
+  const prepared = items
+    .filter(item => Number(item.value) > 0)
+    .sort((a, b) => Number(b.value) - Number(a.value));
 
-  categoryChart.data.labels = labels;
-  categoryChart.data.datasets[0].data = data;
-  categoryChart.data.datasets[0].backgroundColor = colors;
+  categoryChart.data.labels = prepared.map(item => item.label);
+  categoryChart.data.datasets[0].data = prepared.map(item => Number(item.value));
+  categoryChart.data.datasets[0].backgroundColor = prepared.map(item => item.color || "#64748B");
   categoryChart.update();
 }
 
 /**
- * Update daily chart with new data
- * @param {Array} expenses - Array of expense objects
+ * Update the daily cashflow chart.
+ * @param {Array} entries - ledger entries for the month
  */
-export function updateDailyChart(expenses) {
+export function updateDailyChart(entries = []) {
   if (!dailyChart) return;
 
-  // Group by date
-  const dailyTotals = {};
-  expenses.forEach(exp => {
-    const date = exp.date;
-    dailyTotals[date] = (dailyTotals[date] || 0) + exp.amount;
+  const byDate = new Map();
+  entries.forEach(entry => {
+    if (!entry.date) return;
+    const bucket = byDate.get(entry.date) || { income: 0, expense: 0 };
+    const amount = Number(entry.amount) || 0;
+    if (entry.type === "income") bucket.income += amount;
+    else bucket.expense += amount;
+    byDate.set(entry.date, bucket);
   });
 
-  // Sort by date
-  const sortedDates = Object.keys(dailyTotals).sort();
-  const labels = sortedDates.map(d => {
-    const date = new Date(d + "T00:00:00");
-    return date.toLocaleDateString("en-PH", { day: "numeric", month: "short" });
-  });
-  const data = sortedDates.map(d => dailyTotals[d]);
-
-  dailyChart.data.labels = labels;
-  dailyChart.data.datasets[0].data = data;
+  const dates = [...byDate.keys()].sort();
+  dailyChart.data.labels = dates.map(dateKey => new Date(dateKey + "T00:00:00")
+    .toLocaleDateString("en-PH", { day: "numeric", month: "short" }));
+  dailyChart.data.datasets[0].data = dates.map(dateKey => Math.round(byDate.get(dateKey).income * 100) / 100);
+  dailyChart.data.datasets[1].data = dates.map(dateKey => Math.round(byDate.get(dateKey).expense * 100) / 100);
   dailyChart.update();
 }
 
 /**
- * Update trend chart with 6-month data
- * @param {Array} summaries - Array of { monthKey, totalSpent }
+ * Update the 6-month cashflow trend.
+ * @param {Array<{monthKey, totalIncome, totalExpense, netCashflow}>} summaries
  */
-export function updateTrendChart(summaries) {
+export function updateTrendChart(summaries = []) {
   if (!trendChart) return;
 
-  const labels = summaries.map(s => {
-    const date = new Date(s.monthKey + "-01");
-    return date.toLocaleDateString("en-PH", { month: "short", year: "2-digit" });
-  });
-  const data = summaries.map(s => s.totalSpent);
-
-  trendChart.data.labels = labels;
-  trendChart.data.datasets[0].data = data;
+  trendChart.data.labels = summaries.map(summary => new Date(summary.monthKey + "-01")
+    .toLocaleDateString("en-PH", { month: "short", year: "2-digit" }));
+  trendChart.data.datasets[0].data = summaries.map(summary => Number(summary.totalIncome) || 0);
+  trendChart.data.datasets[1].data = summaries.map(summary => Number(summary.totalExpense) || 0);
+  trendChart.data.datasets[2].data = summaries.map(summary => Number(summary.netCashflow) || 0);
   trendChart.update();
 }
 
-/**
- * Re-apply theme colors (ticks/grid) to existing charts
- */
+/** Re-apply theme colors to existing charts */
 export function refreshChartTheme() {
   const colors = getThemeColors();
 
@@ -273,18 +292,17 @@ export function refreshChartTheme() {
       if (scales.y.ticks) scales.y.ticks.color = colors.text;
       if (scales.y.grid) scales.y.grid.color = colors.grid;
     }
+    if (chart.options.plugins?.legend?.labels) {
+      chart.options.plugins.legend.labels.color = colors.text;
+    }
     chart.update("none");
   });
 }
 
-/**
- * Destroy all charts (cleanup)
- */
+/** Destroy all charts (cleanup) */
 export function destroyCharts() {
   [categoryChart, dailyChart, trendChart].forEach(chart => {
-    if (chart) {
-      chart.destroy();
-    }
+    if (chart) chart.destroy();
   });
   categoryChart = dailyChart = trendChart = null;
 }

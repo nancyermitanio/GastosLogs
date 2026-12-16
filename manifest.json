@@ -1,7 +1,7 @@
 {
-  "name": "GastosLog - Household Expense Tracker",
+  "name": "GastosLog - Household Cashflow Tracker",
   "short_name": "GastosLog",
-  "description": "Track daily household expenses with your family. Works offline, zero-cost.",
+  "description": "Track household income and expenses together. Offline-ready, zero-cost.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#439CD1",
@@ -27,9 +27,9 @@
   "screenshots": [],
   "shortcuts": [
     {
-      "name": "Add Expense",
+      "name": "Add Transaction",
       "short_name": "Add",
-      "description": "Quickly add a new expense",
+      "description": "Quickly log household income or an expense",
       "url": "/?action=add",
       "icons": [{ "src": "icons/manifest-icon-192.maskable.png", "sizes": "192x192" }]
     }

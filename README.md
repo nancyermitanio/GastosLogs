@@ -1,24 +1,27 @@
-# GastosLog - Household Daily Expense Tracker
+# GastosLog — Household Cashflow Tracker
 
-A mobile-first, installable Progressive Web App (PWA) for tracking daily household expenses. Built to run 100% on **$0/month free tiers** (Netlify Free + Firebase Spark).
+A mobile-first, installable Progressive Web App (PWA) for tracking **all household cashflow** — money in and money out — plus a full category manager. Built to run 100% on **$0/month free tiers** (Netlify Free + Firebase Spark).
 
 ## 🚀 Features
 
-- **Quick Add Expense** - Sub-5-second logging with large numeric input, category/wallet pills
-- **Monthly Dashboard** - KPI cards, category donut chart, daily spending bar chart, 6-month trend
-- **Multi-user Households** - Create or join households with shareable 8-character IDs
-- **Google + Email/Password Auth** - Secure authentication via Firebase
-- **Recurring Bills** - Save templates for 1-tap monthly bill logging
-- **Filters & Export** - Filter by category/wallet/member, export CSV
-- **Offline-First PWA** - Service worker caches app shell, installable on mobile
-- **Philippine Peso Support** - ₱ formatting with `en-PH` locale
+- **Cashflow Ledger** — Log income and expenses in one ledger with a type toggle
+- **Monthly Cashflow Dashboard** — Income, Expenses, Net Cashflow and Savings Rate KPIs
+- **Cashflow Charts** — Category breakdown (expense/income toggle), daily money-in vs money-out, 6-month income/expense/net trend
+- **Category Manager (CRUD)** — Create, rename, recolor, re-icon, archive, restore and delete household categories from the app
+- **Multi-user Households** — Create or join households with shareable 8-character IDs
+- **Google + Email/Password Auth** — Secure authentication via Firebase
+- **Recurring Templates** — One-tap logging for bills *and* steady income
+- **Filters & Export** — Filter by type, category, wallet or member; export the current month as CSV
+- **Offline-First PWA** — Service worker caches the app shell, installable on mobile
+- **Philippine Peso Support** — ₱ formatting with `en-PH` locale
+- **Backwards Compatible** — Existing v1 expenses become expense entries automatically
 
 ## 🛠 Tech Stack
 
 | Layer | Technology |
 |-------|------------|
 | Frontend | Plain HTML5, Tailwind CSS 3 (Play CDN, no build step), Vanilla ES6+ JS Modules |
-| Charts | Chart.js (CDN) |
+| Charts | Chart.js 4 (CDN) |
 | Backend | Firebase Auth + Cloud Firestore (Modular SDK v11 via CDN) |
 | Hosting | Netlify (static files) |
 | Icons | Bootstrap Icons (CDN) |
@@ -28,19 +31,21 @@ A mobile-first, installable Progressive Web App (PWA) for tracking daily househo
 
 ```
 gastoslog/
-├── index.html           # Main HTML entry point
+├── index.html           # App shell: dashboard, modals, category manager
 ├── manifest.json        # PWA manifest
 ├── sw.js                # Service worker
 ├── firestore.rules      # Firestore security rules
+├── firestore.indexes.json
 ├── css/
-│   └── style.css        # Minimal helpers (safe areas, scrollbars, print)
+│   └── style.css        # Safe areas, scrollbars, print
 └── js/
-    ├── app.js           # Main app logic (UI, events, charts integration)
+    ├── app.js           # UI, events, filters, category manager, CSV
     ├── auth.js          # Authentication & household management
-    ├── db.js            # Firestore CRUD + atomic summary updates
-    ├── charts.js        # Chart.js initialization & updates
-    ├── firebase-config.js # Firebase config + initialization
-    └── constants.js     # Categories, wallets, colors, keys
+    ├── db.js            # Cashflow ledger + atomic summary updates
+    ├── categories.js    # Category CRUD, seeding, cache, resolution
+    ├── charts.js        # Chart.js views
+    ├── firebase-config.js
+    └── constants.js     # Types, seed categories, wallets, keys
 ```
 
 ## 🔧 Setup Instructions
@@ -50,144 +55,148 @@ gastoslog/
 1. Go to [Firebase Console](https://console.firebase.google.com/)
 2. Create a new project (or use existing)
 3. **Enable Authentication:**
-   - Go to Authentication → Sign-in method
-   - Enable **Email/Password**
-   - Enable **Google** (add authorized domain later)
+   - Authentication → Sign-in method
+   - Enable **Email/Password** and **Google**
 4. **Create Firestore Database:**
-   - Go to Firestore Database → Create database
+   - Firestore Database → Create database
    - Start in **production mode** (rules will be deployed)
    - Choose a region close to you
 5. **Get Web App Config:**
-   - Project Settings → General → Your apps → Web app (</>)
-   - Register app, copy the `firebaseConfig` object
-6. **Update `js/firebase-config.js`:**
-   ```javascript
-   export const firebaseConfig = {
-     apiKey: "YOUR_API_KEY",
-     authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-     projectId: "YOUR_PROJECT_ID",
-     storageBucket: "YOUR_PROJECT_ID.appspot.com",
-     messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-     appId: "YOUR_APP_ID"
-   };
-   ```
+   - Project Settings → General → Your apps → Web app (`</>`)
+   - Copy the `firebaseConfig` object
+6. **Update `js/firebase-config.js`** with your config values.
 
-### 2. Deploy Firestore Rules
+### 2. Deploy Firestore Rules & Indexes
 
 ```bash
-# Install Firebase CLI if needed
 npm install -g firebase-tools
-
-# Login and initialize
 firebase login
-firebase init firestore  # Select existing project, use firestore.rules
+firebase init firestore   # Select the project, keep firestore.rules
 
-# Deploy rules
-firebase deploy --only firestore:rules
+firebase deploy --only firestore:rules,firestore:indexes
 ```
 
 ### 3. Netlify Deployment
 
-1. Push this folder to a Git repository (GitHub, GitLab, Bitbucket)
-2. Go to [Netlify](https://app.netlify.com/) → Add new site → Import from Git
-3. Connect your repository
-4. Build settings (auto-detected for static site):
-   - Build command: *leave empty*
-   - Publish directory: `.` (root)
-5. **Environment Variables** (optional, for build-time config):
-   - None required - config is in `js/firebase-config.js`
-6. Deploy!
+1. Push this folder to a Git repository
+2. Netlify → Add new site → Import from Git
+3. Build command: *leave empty*; Publish directory: `.` (root)
+4. Deploy
 
 ### 4. Configure Firebase Authorized Domains
 
-After Netlify deployment gives you a URL (e.g., `https://gastoslog.netlify.app`):
-1. Firebase Console → Authentication → Settings → Authorized domains
-2. Add your Netlify domain
-3. Also add `localhost` for local testing
+Firebase Console → Authentication → Settings → Authorized domains:
+add your Netlify URL and `localhost` for development.
 
 ### 5. Local Development
 
-Serve with any static server:
-
 ```bash
-# Using Python
 python -m http.server 8000
-
-# Using Node (http-server)
+# or
 npx http-server .
-
-# Using PHP
-php -S localhost:8000
 ```
 
-Then open `http://localhost:8000`
+Then open `http://localhost:8000`.
 
 ## 📊 Firestore Data Model (Low-Read Optimized)
 
 ```
 households/{householdId}/
-├── expenses/{expenseId}
-│   ├── amount: number
-│   ├── category: string
-│   ├── wallet: string
+├── expenses/{entryId}                # cashflow ledger (legacy collection name)
+│   ├── type: "expense" | "income"    # missing type ⇒ expense (v1 data)
+│   ├── amount: number                # always positive
+│   ├── category: string              # category document id
+│   ├── wallet: string                # cash | gcash | maya | bank-transfer | credit-card
 │   ├── note: string
 │   ├── date: "YYYY-MM-DD"
-│   ├── monthKey: "YYYY-MM" (indexed)
+│   ├── monthKey: "YYYY-MM"           # indexed
 │   ├── addedByUid: string
 │   ├── addedByName: string
-│   └── createdAt: serverTimestamp
+│   ├── createdAt / updatedAt: serverTimestamp
 ├── summaries/{monthKey}
-│   ├── totalSpent: number
-│   ├── byCategory: map<category, total>
-│   ├── byWallet: map<wallet, total>
-│   └── txCount: number
+│   ├── totalIncome: number
+│   ├── totalExpense: number
+│   ├── totalSpent: number            # mirror of totalExpense for v1 compatibility
+│   ├── netCashflow: number           # income − expense
+│   ├── byCategory: map<categoryId, expense total>
+│   ├── byIncomeCategory: map<categoryId, income total>
+│   ├── byWallet: map<wallet, expense total>
+│   ├── byWalletIncome: map<wallet, income total>
+│   ├── txCount / expenseCount / incomeCount: number
+├── categories/{categoryId}
+│   ├── name: string
+│   ├── type: "expense" | "income"    # immutable
+│   ├── icon: string                  # Bootstrap Icons class
+│   ├── color: string                 # hex from the app palette
+│   ├── order: number
+│   ├── system: boolean               # seeded default
+│   ├── archived: boolean
+│   ├── createdBy: string
+│   └── createdAt: serverTimestamp
 └── recurring/{templateId}
-    ├── name: string
-    ├── amount: number
-    ├── category: string
-    ├── wallet: string
-    ├── note: string
-    └── createdBy: string
+    ├── name, type, amount, category, wallet, note
+    └── createdBy, createdAt
+
 users/{uid}
-    ├── householdId: string
-    ├── householdName: string
-    ├── displayName: string
-    └── role: "owner" | "member"
+    ├── householdId, householdName, displayName, role
 ```
 
-**Read Optimization:**
-- Only query `expenses` by `monthKey` (single month at a time)
-- 6-month trend reads only 6 `summaries` docs (not thousands of expenses)
+**Read optimization**
+
+- Only query the ledger by `monthKey` (one month at a time, indexed)
+- The 6-month trend reads only 6 `summaries` docs
+- Categories are seeded once, cached in memory + `localStorage` (15-minute TTL)
 - Firestore offline persistence enabled (IndexedDB)
-- Atomic updates via `runTransaction` + `increment()`
+- Every add/edit/delete updates the summary atomically in a `runTransaction`
+
+## 🗂 Category Management
+
+Open the Category Manager from the **tags icon** in the header or **Account menu → Manage Categories**.
+
+- Two tabs: **Expenses** and **Income**
+- Create a category with a name, icon and color
+- Edit name, icon or color (category type is immutable so the ledger stays consistent)
+- **Archive** a category to hide it from pickers while keeping its label/color on past transactions
+- **Delete** is only allowed when the category is unused in the current month; used categories must be archived
+- **Refresh** reloads category documents from Firestore (useful when another household member edits them)
+
+Default categories are seeded on first run and can be edited or archived like any other category.
 
 ## 💰 Cost Control (Firebase Spark Plan Limits)
 
 | Resource | Spark Limit | GastosLog Usage |
 |----------|-------------|-----------------|
-| Firestore Reads | 50,000/day | ~50-100/day (1 read/month for summaries + expenses) |
-| Firestore Writes | 20,000/day | ~10-50/day (1 write per expense + summary update) |
+| Firestore Reads | 50,000/day | ~50–100/day (monthly ledger + 6 summaries + cached categories) |
+| Firestore Writes | 20,000/day | ~10–50/day (entry + summary update) |
 | Auth | 10,000/month | Minimal |
 | Hosting | Netlify Free | 100GB bandwidth/month |
 
 ## 🎨 Customization
 
-### Categories & Wallets
-Edit `js/constants.js`:
-```javascript
-export const CATEGORIES = [
-  { id: "food-dining", name: "Food & Dining", icon: "bi-cup-hot" },
-  // ... add/remove categories
-];
+**Categories** are managed in-app through the Category Manager. Changes are stored per household and apply immediately to the dashboard, charts and pickers.
 
+**Wallets** are fixed in `js/constants.js`:
+
+```javascript
 export const WALLETS = [
   { id: "cash", name: "Cash", icon: "bi-cash-stack" },
-  // ... add/remove wallets
+  // ...
 ];
 ```
 
-### Colors
-Update `CATEGORY_COLORS` in `js/constants.js` and the `brand` palette in the Tailwind config inside `index.html`.
+**Brand colors** live in the Tailwind config inside `index.html`; chart colors live in `js/charts.js`.
+
+## 🔄 Upgrading from v1 (expenses only)
+
+No migration step is required:
+
+1. The v1 `expenses` collection is reused as the cashflow ledger.
+2. Documents without a `type` field are read as **expenses**.
+3. Legacy summaries (`totalSpent`, `byCategory`, `byWallet`) are normalized on read.
+4. The first dashboard load seeds the default category set (one batched write).
+5. Old category values stored as names (e.g. `"Food & Dining"`) still resolve to the matching category.
+
+Deploy the updated `firestore.rules` first so the new `categories` subcollection and income entries are allowed.
 
 ## 📱 PWA Installation
 
@@ -198,18 +207,15 @@ Update `CATEGORY_COLORS` in `js/constants.js` and the `brand` palette in the Tai
 ## 🔒 Security
 
 - Firestore rules restrict access to authenticated household members only
-- Users can only modify their own expenses (owners can modify any)
+- Members can only modify their own entries (owners can modify any)
+- Category writes are limited to household members
+- All writes are validated server-side (positive amounts, valid types, summary guardrails)
 - Household IDs are 8-char alphanumeric (unguessable)
-- All writes validated server-side via rules
 
 ## 📝 License
 
-MIT License - Feel free to use and modify for personal/household use.
-
-## 🤝 Contributing
-
-This is a personal project, but suggestions welcome via issues!
+MIT License — feel free to use and modify for personal/household use.
 
 ---
 
-**Built with ❤️ for household budgeting**
+**Built with ❤️ for household cashflow**

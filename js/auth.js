@@ -20,6 +20,7 @@ import {
   updateDoc
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 import { STORAGE_KEYS, COLLECTIONS } from "./constants.js";
+import { invalidateCategories } from "./categories.js";
 
 const googleProvider = new GoogleAuthProvider();
 
@@ -170,6 +171,8 @@ function saveHouseholdToStorage(householdId, householdName, userName) {
   localStorage.setItem(STORAGE_KEYS.HOUSEHOLD_ID, householdId);
   localStorage.setItem(STORAGE_KEYS.HOUSEHOLD_NAME, householdName);
   localStorage.setItem(STORAGE_KEYS.USER_NAME, userName);
+  // Categories are household-scoped; drop any cache from a previous household
+  invalidateCategories();
 }
 
 /**
@@ -181,6 +184,7 @@ export function clearLocalStorage() {
   localStorage.removeItem(STORAGE_KEYS.USER_NAME);
   localStorage.removeItem(STORAGE_KEYS.SELECTED_MONTH);
   localStorage.removeItem(STORAGE_KEYS.FILTERS);
+  invalidateCategories();
 }
 
 /**

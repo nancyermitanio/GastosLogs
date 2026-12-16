@@ -5,20 +5,20 @@ service cloud.firestore {
     function isAuthenticated() {
       return request.auth != null;
     }
-    
+
     // Helper function to check if user is a member of the household
     function isHouseholdMember(householdId) {
-      return isAuthenticated() && 
+      return isAuthenticated() &&
              exists(/databases/$(database)/documents/households/$(householdId)) &&
              request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.members;
     }
-    
+
     // Helper function to check if user is owner of the household
     function isHouseholdOwner(householdId) {
       return isHouseholdMember(householdId) &&
              get(/databases/$(database)/documents/households/$(householdId)).data.members[request.auth.uid].role == 'owner';
     }
-    
+
     // Helper: user can join household (add themselves as member)
     function canJoinHousehold(householdId) {
       return isAuthenticated() &&
@@ -33,77 +33,102 @@ service cloud.firestore {
         request.resource.data.createdBy == resource.data.createdBy &&
         request.resource.data.createdAt == resource.data.createdAt;
     }
-    
+
+    // A ledger entry may only be "expense" or "income" when the type is set
+    function isValidEntryType(data) {
+      return !('type' in data) || data.type in ['expense', 'income'];
+    }
+
     // Users collection - users can read/write their own document
     match /users/{userId} {
       allow read, write: if isAuthenticated() && request.auth.uid == userId;
       allow create: if isAuthenticated() && request.auth.uid == userId;
     }
-    
+
     // Households collection
     match /households/{householdId} {
       // Members can read household info
       allow read: if isHouseholdMember(householdId);
-      
+
       // Allow ANY authenticated user to read a household by ID (for join flow)
       allow get: if isAuthenticated();
-      
+
       // Only owner can update household settings (name, etc.)
       allow update: if isHouseholdOwner(householdId);
-      
+
       // Allow authenticated user to join household (add themselves as member)
       allow update: if canJoinHousehold(householdId);
-      
+
       // Only owner can delete household
       allow delete: if isHouseholdOwner(householdId);
-      
+
       // Allow creating household
-      allow create: if isAuthenticated() && 
+      allow create: if isAuthenticated() &&
         request.resource.data.createdBy == request.auth.uid &&
         request.resource.data.members[request.auth.uid].role == 'owner';
-      
-      // Expenses subcollection
-      match /expenses/{expenseId} {
+
+      // Cashflow ledger.
+      // Collection name stays "expenses" for backwards compatibility with v1
+      // data; every document now carries type: "expense" | "income".
+      match /expenses/{entryId} {
         allow read: if isHouseholdMember(householdId);
-        
+
         allow create: if isHouseholdMember(householdId) &&
           request.resource.data.addedByUid == request.auth.uid &&
-          request.resource.data.amount > 0;
-        
+          request.resource.data.amount > 0 &&
+          isValidEntryType(request.resource.data);
+
         allow update: if isHouseholdMember(householdId) &&
           (resource.data.addedByUid == request.auth.uid || isHouseholdOwner(householdId)) &&
-          request.resource.data.amount > 0;
-        
+          request.resource.data.amount > 0 &&
+          isValidEntryType(request.resource.data);
+
         allow delete: if isHouseholdMember(householdId) &&
           (resource.data.addedByUid == request.auth.uid || isHouseholdOwner(householdId));
       }
-      
-      // Summaries subcollection - household members can write
+
+      // Monthly summary snapshots (v2 fields: totalIncome/totalExpense/netCashflow)
       match /summaries/{monthKey} {
         allow read: if isHouseholdMember(householdId);
-        
-        // Allow members to create/update summaries (basic validation)
+
         allow create, update: if isHouseholdMember(householdId) &&
-          request.resource.data.totalSpent >= 0 &&
-          request.resource.data.txCount >= 0;
+          request.resource.data.txCount >= 0 &&
+          (!('totalExpense' in request.resource.data) || request.resource.data.totalExpense >= 0) &&
+          (!('totalIncome' in request.resource.data) || request.resource.data.totalIncome >= 0) &&
+          (!('netCashflow' in request.resource.data) || request.resource.data.netCashflow is number);
       }
-      
-      // Recurring bills subcollection
+
+      // Category definitions managed from the in-app Category Manager
+      match /categories/{categoryId} {
+        allow read: if isHouseholdMember(householdId);
+
+        allow create: if isHouseholdMember(householdId) &&
+          request.resource.data.name is string &&
+          request.resource.data.name.size() >= 2 &&
+          request.resource.data.name.size() <= 40 &&
+          request.resource.data.type in ['expense', 'income'] &&
+          request.resource.data.createdBy == request.auth.uid;
+
+        allow update, delete: if isHouseholdMember(householdId);
+      }
+
+      // Recurring templates (bills and steady income)
       match /recurring/{templateId} {
         allow read: if isHouseholdMember(householdId);
-        
+
         allow create: if isHouseholdMember(householdId) &&
           request.resource.data.createdBy == request.auth.uid &&
-          request.resource.data.amount > 0;
-        
+          request.resource.data.amount > 0 &&
+          isValidEntryType(request.resource.data);
+
         allow update: if isHouseholdMember(householdId) &&
           (resource.data.createdBy == request.auth.uid || isHouseholdOwner(householdId));
-        
+
         allow delete: if isHouseholdMember(householdId) &&
           (resource.data.createdBy == request.auth.uid || isHouseholdOwner(householdId));
       }
     }
-    
+
     // Deny all other access
     match /{document=**} {
       allow read, write: if false;

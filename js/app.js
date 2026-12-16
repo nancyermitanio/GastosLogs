@@ -1,6 +1,7 @@
 /**
  * Main Application Module
- * UI rendering (Tailwind CSS), event listeners, filters, CSV export
+ * Cashflow dashboard UI: monthly income/expense view, category management,
+ * transaction CRUD, recurring templates, filters and CSV export.
  */
 
 import {
@@ -14,22 +15,41 @@ import {
   joinHousehold
 } from "./auth.js";
 import {
-  addExpense,
-  updateExpense,
-  deleteExpense,
-  getExpensesForMonth,
+  addTransaction,
+  updateTransaction,
+  deleteTransaction,
+  getTransactionsForMonth,
   getMonthlySummary,
   getLastSixMonthsSummaries,
   saveRecurringTemplate,
   getRecurringTemplates,
   deleteRecurringTemplate,
-  logRecurringBill,
+  logRecurringTemplate,
   formatDateKey,
   formatMonthKey,
   parseMonthKey
 } from "./db.js";
+import {
+  ensureCategories,
+  getCategories,
+  getAllCategories,
+  createCategory,
+  updateCategory,
+  deleteCategory,
+  setCategoryArchived,
+  resolveCategory,
+  refreshCategories,
+  invalidateCategories
+} from "./categories.js";
 import { initCharts, updateCategoryChart, updateDailyChart, updateTrendChart, refreshChartTheme } from "./charts.js";
-import { CATEGORIES, WALLETS, STORAGE_KEYS, CATEGORY_COLORS, COLLECTIONS } from "./constants.js";
+import {
+  WALLETS,
+  STORAGE_KEYS,
+  COLLECTIONS,
+  TRANSACTION_TYPES,
+  CATEGORY_ICON_CHOICES,
+  CATEGORY_COLOR_CHOICES
+} from "./constants.js";
 import { db } from "./firebase-config.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
@@ -63,9 +83,16 @@ function toggleTheme() {
   applyTheme(isDark ? "light" : "dark");
 }
 
+// ---------------------------------------------------------------------------
+// Application state
+// ---------------------------------------------------------------------------
 let currentMonthKey = formatMonthKey();
-let currentFilters = { category: "", wallet: "", addedBy: "" };
-let allExpenses = [];
+let currentFilters = { type: "", category: "", wallet: "", addedBy: "" };
+let allTransactions = [];
+let currentSummary = null;
+let trendSummaries = [];
+let chartMode = TRANSACTION_TYPES.EXPENSE;
+let categoryTab = TRANSACTION_TYPES.EXPENSE;
 
 // ---------------------------------------------------------------------------
 // Overlay (modal / drawer) and dropdown management
@@ -132,9 +159,6 @@ function toggleAccountMenu(force) {
 // App bootstrap
 // ---------------------------------------------------------------------------
 
-/**
- * Initialize the application
- */
 export async function initApp() {
   initTheme();
   setupEventListeners();
@@ -142,15 +166,11 @@ export async function initApp() {
   await checkAuthAndLoad();
 }
 
-/**
- * Check authentication state and load appropriate view
- */
 async function checkAuthAndLoad() {
-  onAuthChange(async (user) => {
+  onAuthChange(async user => {
     if (user) {
       let householdId = localStorage.getItem(STORAGE_KEYS.HOUSEHOLD_ID);
 
-      // If no household in localStorage, try to restore from Firestore
       if (!householdId) {
         householdId = await restoreHouseholdFromFirestore(user.uid);
       }
@@ -167,20 +187,13 @@ async function checkAuthAndLoad() {
   });
 }
 
-/**
- * Restore household membership from Firestore
- * @param {string} uid - User UID
- * @returns {string|null} householdId or null
- */
 async function restoreHouseholdFromFirestore(uid) {
   try {
-    const userRef = doc(db, COLLECTIONS.USERS, uid);
-    const userSnap = await getDoc(userRef);
+    const userSnap = await getDoc(doc(db, COLLECTIONS.USERS, uid));
 
     if (userSnap.exists()) {
       const userData = userSnap.data();
       if (userData.householdId) {
-        // Hydrate localStorage
         localStorage.setItem(STORAGE_KEYS.HOUSEHOLD_ID, userData.householdId);
         localStorage.setItem(STORAGE_KEYS.HOUSEHOLD_NAME, userData.householdName || "Household");
         localStorage.setItem(STORAGE_KEYS.USER_NAME, userData.displayName || "User");
@@ -193,9 +206,6 @@ async function restoreHouseholdFromFirestore(uid) {
   return null;
 }
 
-/**
- * Restore UI state from localStorage
- */
 function restoreState() {
   const storedMonth = localStorage.getItem(STORAGE_KEYS.SELECTED_MONTH);
   if (storedMonth) currentMonthKey = storedMonth;
@@ -203,51 +213,36 @@ function restoreState() {
   const storedFilters = localStorage.getItem(STORAGE_KEYS.FILTERS);
   if (storedFilters) {
     try {
-      currentFilters = { category: "", wallet: "", addedBy: "", ...JSON.parse(storedFilters) };
-    } catch (e) {
-      currentFilters = { category: "", wallet: "", addedBy: "" };
+      currentFilters = { type: "", category: "", wallet: "", addedBy: "", ...JSON.parse(storedFilters) };
+    } catch (error) {
+      currentFilters = { type: "", category: "", wallet: "", addedBy: "" };
     }
   }
 }
 
-/**
- * Save UI state to localStorage
- */
 function saveState() {
   localStorage.setItem(STORAGE_KEYS.SELECTED_MONTH, currentMonthKey);
   localStorage.setItem(STORAGE_KEYS.FILTERS, JSON.stringify(currentFilters));
 }
 
-/**
- * Show authentication screen
- */
 function showAuthScreen() {
   hideAllScreens();
   document.getElementById("authScreen").classList.remove("hidden");
   renderAuthForms();
 }
 
-/**
- * Show household setup modal (create/join)
- */
 function showHouseholdSetup() {
   hideAllScreens();
   document.getElementById("householdSetupScreen").classList.remove("hidden");
   renderHouseholdSetup();
 }
 
-/**
- * Show main dashboard
- */
 function showDashboard() {
   hideAllScreens();
   document.getElementById("dashboardScreen").classList.remove("hidden");
   updateDashboardHeader();
 }
 
-/**
- * Hide all main screens
- */
 function hideAllScreens() {
   closeAllLayers();
   toggleAccountMenu(false);
@@ -258,9 +253,6 @@ function hideAllScreens() {
 // Auth & household setup screens
 // ---------------------------------------------------------------------------
 
-/**
- * Render auth forms (login/register)
- */
 function renderAuthForms() {
   const container = document.getElementById("authForms");
   container.innerHTML = `
@@ -328,9 +320,6 @@ function renderAuthForms() {
   document.getElementById("googleLoginBtn").addEventListener("click", handleGoogleLogin);
 }
 
-/**
- * Validate a form with native browser feedback
- */
 function validateForm(form) {
   if (!form.checkValidity()) {
     form.reportValidity();
@@ -339,9 +328,6 @@ function validateForm(form) {
   return true;
 }
 
-/**
- * Handle email/password login
- */
 async function handleLogin(e) {
   e.preventDefault();
   if (!validateForm(e.target)) return;
@@ -359,9 +345,6 @@ async function handleLogin(e) {
   }
 }
 
-/**
- * Handle email/password registration
- */
 async function handleRegister(e) {
   e.preventDefault();
   if (!validateForm(e.target)) return;
@@ -380,9 +363,6 @@ async function handleRegister(e) {
   }
 }
 
-/**
- * Handle Google sign-in
- */
 async function handleGoogleLogin() {
   try {
     showLoading("Signing in with Google...");
@@ -394,9 +374,6 @@ async function handleGoogleLogin() {
   }
 }
 
-/**
- * Render household setup (create/join)
- */
 function renderHouseholdSetup() {
   const container = document.getElementById("householdSetupContent");
   container.innerHTML = `
@@ -454,9 +431,6 @@ function renderHouseholdSetup() {
   document.getElementById("signOutFromSetup").addEventListener("click", () => signOutUser());
 }
 
-/**
- * Handle create household
- */
 async function handleCreateHousehold(e) {
   e.preventDefault();
   if (!validateForm(e.target)) return;
@@ -470,6 +444,7 @@ async function handleCreateHousehold(e) {
   try {
     showLoading("Creating household...");
     await createHousehold(name, user.uid, user.displayName || name);
+    invalidateCategories();
     hideLoading();
     showDashboard();
     await loadDashboardData();
@@ -479,9 +454,6 @@ async function handleCreateHousehold(e) {
   }
 }
 
-/**
- * Handle join household
- */
 async function handleJoinHousehold(e) {
   e.preventDefault();
   if (!validateForm(e.target)) return;
@@ -495,6 +467,7 @@ async function handleJoinHousehold(e) {
   try {
     showLoading("Joining household...");
     await joinHousehold(householdId, user.uid, user.displayName || "Member");
+    invalidateCategories();
     hideLoading();
     showDashboard();
     await loadDashboardData();
@@ -508,22 +481,26 @@ async function handleJoinHousehold(e) {
 // Dashboard
 // ---------------------------------------------------------------------------
 
-/**
- * Load dashboard data for current month
- */
 async function loadDashboardData() {
-  showLoading("Loading dashboard...");
+  if (!localStorage.getItem(STORAGE_KEYS.HOUSEHOLD_ID)) return;
+
+  showLoading("Loading cashflow...");
 
   try {
-    const [expenses, summary, trendData] = await Promise.all([
-      getExpensesForMonth(currentMonthKey),
+    await ensureCategories();
+
+    const [transactions, summary, trend] = await Promise.all([
+      getTransactionsForMonth(currentMonthKey),
       getMonthlySummary(currentMonthKey),
       getLastSixMonthsSummaries()
     ]);
 
-    allExpenses = expenses;
-    initCharts(); // Initialize charts on first dashboard load
-    renderDashboard(expenses, summary, trendData);
+    allTransactions = transactions;
+    currentSummary = summary;
+    trendSummaries = trend;
+
+    initCharts();
+    renderDashboard();
     hideLoading();
   } catch (error) {
     hideLoading();
@@ -531,100 +508,114 @@ async function loadDashboardData() {
   }
 }
 
-/**
- * Render dashboard with data
- */
-function renderDashboard(expenses, summary, trendData) {
+function renderDashboard() {
   updateMonthDisplay();
-  renderKPICards(summary, expenses);
-  updateCategoryChart(summary?.byCategory || {});
-  renderCategoryLegend(summary?.byCategory || {});
-  updateDailyChart(expenses);
-  updateTrendChart(trendData);
-  renderTransactionList(expenses);
+  renderKPIs();
+  renderCategoryBreakdown();
+  updateDailyChart(allTransactions);
+  updateTrendChart(trendSummaries);
   renderFilters();
+  renderTransactionList();
   renderRecurringBills();
 }
 
-/**
- * Update month display in header
- */
 function updateMonthDisplay() {
   const date = parseMonthKey(currentMonthKey);
-  const monthStr = date.toLocaleDateString("en-PH", { month: "long", year: "numeric" });
-  document.getElementById("currentMonthDisplay").textContent = monthStr;
+  document.getElementById("currentMonthDisplay").textContent =
+    date.toLocaleDateString("en-PH", { month: "long", year: "numeric" });
 }
 
-/**
- * Update dashboard header with household info
- */
 function updateDashboardHeader() {
   const householdName = localStorage.getItem(STORAGE_KEYS.HOUSEHOLD_NAME) || "Household";
   const userName = localStorage.getItem(STORAGE_KEYS.USER_NAME) || "User";
   document.getElementById("householdNameDisplay").textContent = householdName;
   document.getElementById("userNameDisplay").textContent = userName;
 
-  // Update dropdown household info
   const householdId = localStorage.getItem(STORAGE_KEYS.HOUSEHOLD_ID) || "XXXXXXXX";
   document.getElementById("dropdownHouseholdName").textContent = householdName;
   document.getElementById("dropdownHouseholdId").textContent = `ID: ${householdId}`;
 }
 
-/**
- * Render KPI cards
- */
-function renderKPICards(summary, expenses) {
-  const total = summary?.totalSpent || 0;
-  const count = summary?.txCount || expenses.length;
-  const daysInMonth = new Date(
-    parseMonthKey(currentMonthKey).getFullYear(),
-    parseMonthKey(currentMonthKey).getMonth() + 1,
-    0
-  ).getDate();
-  const dailyAvg = count > 0 ? total / daysInMonth : 0;
-
-  // Top category
-  let topCategory = "—";
-  if (summary?.byCategory) {
-    const top = Object.entries(summary.byCategory).sort((a, b) => b[1] - a[1])[0];
-    if (top) topCategory = getCategoryLabel(top[0]);
-  }
-
-  document.getElementById("kpiTotal").textContent = formatCurrency(total);
-  document.getElementById("kpiDailyAvg").textContent = formatCurrency(dailyAvg);
-  document.getElementById("kpiTopCategory").textContent = topCategory;
-  document.getElementById("kpiCount").textContent = count.toLocaleString();
+function roundMoney(value) {
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-/**
- * Render category legend chips under the donut chart
- */
-function renderCategoryLegend(byCategory) {
+function renderKPIs() {
+  const income = Number(currentSummary?.totalIncome) || 0;
+  const expense = Number(currentSummary?.totalExpense) || 0;
+  const net = roundMoney(income - expense);
+  const rate = income > 0 ? (net / income) * 100 : null;
+  const incomeCount = Number(currentSummary?.incomeCount) || 0;
+  const expenseCount = Number(currentSummary?.expenseCount) || 0;
+
+  document.getElementById("kpiIncome").textContent = formatCurrency(income);
+  document.getElementById("kpiExpense").textContent = formatCurrency(expense);
+  document.getElementById("kpiNet").textContent = formatCurrency(net);
+  document.getElementById("kpiSavingsRate").textContent = rate === null ? "—" : `${rate.toFixed(1)}%`;
+
+  document.getElementById("kpiIncomeHint").textContent =
+    incomeCount > 0 ? `${incomeCount} ${incomeCount === 1 ? "entry" : "entries"} logged` : "No income logged";
+  document.getElementById("kpiExpenseHint").textContent =
+    expenseCount > 0 ? `${expenseCount} ${expenseCount === 1 ? "entry" : "entries"} logged` : "No expenses logged";
+  document.getElementById("kpiSavingsHint").textContent =
+    rate === null ? "Log income to calculate" : "of income kept";
+
+  const netHint = document.getElementById("kpiNetHint");
+  netHint.textContent = net > 0
+    ? "Surplus — money kept"
+    : net < 0
+      ? "Deficit — spending exceeded income"
+      : "Break-even this month";
+  netHint.className = `mt-1 text-[11px] font-medium ${net > 0
+    ? "text-emerald-600 dark:text-emerald-400"
+    : net < 0
+      ? "text-rose-600 dark:text-rose-400"
+      : "text-slate-400 dark:text-slate-500"}`;
+}
+
+function renderCategoryBreakdown() {
+  const isIncome = chartMode === TRANSACTION_TYPES.INCOME;
+  const map = isIncome ? currentSummary?.byIncomeCategory : currentSummary?.byCategory;
+
+  const items = Object.entries(map || {})
+    .map(([key, value]) => {
+      const meta = resolveCategory(key);
+      return { label: meta.name, value: Number(value) || 0, color: meta.color };
+    })
+    .filter(item => item.value > 0)
+    .sort((a, b) => b.value - a.value);
+
+  updateCategoryChart(items);
+  renderCategoryLegend(items, isIncome);
+
+  document.querySelectorAll("[data-chart-type]").forEach(btn => {
+    const active = btn.dataset.chartType === chartMode;
+    btn.classList.toggle("chart-tab-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function renderCategoryLegend(items, isIncome) {
   const container = document.getElementById("categoryLegend");
   if (!container) return;
 
-  const entries = Object.entries(byCategory || {}).sort((a, b) => b[1] - a[1]);
-  if (entries.length === 0) {
-    container.innerHTML = "";
+  if (!items.length) {
+    container.innerHTML = `<p class="text-xs text-slate-400 dark:text-slate-500">No ${isIncome ? "income" : "expenses"} recorded for this month.</p>`;
     return;
   }
 
-  container.innerHTML = entries.map(([key]) => {
-    const color = getCategoryColor(key);
-    return `
-      <span class="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-        <span class="h-2.5 w-2.5 rounded-sm" style="background: ${color};"></span>${escapeHtml(getCategoryLabel(key))}
-      </span>
-    `;
-  }).join("");
+  container.innerHTML = items.map(item => `
+    <span class="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+      <span class="h-2.5 w-2.5 rounded-sm" style="background: ${escapeHtml(item.color)};"></span>
+      <span>${escapeHtml(item.label)}</span>
+      <span class="tabular-nums text-slate-400 dark:text-slate-500">${formatCurrency(item.value)}</span>
+    </span>
+  `).join("");
 }
 
-/**
- * Render transaction list with filters
- */
-function renderTransactionList(expenses) {
+function renderTransactionList() {
   const container = document.getElementById("transactionList");
-  const filtered = applyFilters(expenses);
+  const filtered = applyFilters(allTransactions);
   const badge = document.getElementById("transactionCountBadge");
   if (badge) badge.textContent = filtered.length.toLocaleString();
 
@@ -634,41 +625,54 @@ function renderTransactionList(expenses) {
         <div class="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-xl text-slate-400 dark:bg-slate-800 dark:text-slate-500">
           <i class="bi bi-receipt-cutoff"></i>
         </div>
-        <p class="text-sm font-medium text-slate-600 dark:text-slate-300">No expenses found</p>
-        <p class="max-w-xs text-xs text-slate-400 dark:text-slate-500">Try adjusting the filters, or add a new expense for this month.</p>
-        <button type="button" class="btn-primary mt-2 px-3.5 py-2 text-xs" data-action="open-add-expense">
-          <i class="bi bi-plus-lg"></i>Add your first expense
-        </button>
+        <p class="text-sm font-medium text-slate-600 dark:text-slate-300">No transactions found</p>
+        <p class="max-w-xs text-xs text-slate-400 dark:text-slate-500">Try adjusting the filters, or log cash coming in or going out for this month.</p>
+        <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+          <button type="button" class="btn-primary px-3.5 py-2 text-xs" data-action="open-add" data-type="expense">
+            <i class="bi bi-dash-lg"></i>Add expense
+          </button>
+          <button type="button" class="btn-success px-3.5 py-2 text-xs" data-action="open-add" data-type="income">
+            <i class="bi bi-plus-lg"></i>Add income
+          </button>
+        </div>
       </div>
     `;
     return;
   }
 
-  container.innerHTML = filtered.map(exp => {
-    const catColor = getCategoryColor(exp.category);
+  container.innerHTML = filtered.map(entry => {
+    const meta = resolveCategory(entry.category);
+    const isIncome = entry.type === TRANSACTION_TYPES.INCOME;
     return `
-      <div class="flex items-start gap-3 border-b border-slate-100 px-4 py-3.5 transition last:border-0 hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-800/40 sm:px-5" data-id="${exp.id}">
-        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-base sm:h-11 sm:w-11 sm:text-lg" style="background: ${catColor}1f; color: ${catColor};">
-          <i class="bi ${getCategoryIcon(exp.category)}"></i>
+      <div class="flex items-start gap-3 border-b border-slate-100 px-4 py-3.5 transition last:border-0 hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-800/40 sm:px-5" data-id="${entry.id}">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-base sm:h-11 sm:w-11 sm:text-lg" style="background: ${escapeHtml(meta.color)}1f; color: ${escapeHtml(meta.color)};">
+          <i class="bi ${escapeHtml(meta.icon)}"></i>
         </div>
         <div class="min-w-0 flex-1">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <p class="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(getCategoryLabel(exp.category))}</p>
-              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-                <span class="inline-flex items-center gap-1"><i class="bi ${getWalletIcon(exp.wallet)}"></i>${escapeHtml(getWalletLabel(exp.wallet))}</span>
-                <span class="inline-flex items-center gap-1"><i class="bi bi-calendar3"></i>${formatDisplayDate(exp.date)}</span>
-                <span class="inline-flex items-center gap-1"><i class="bi bi-person"></i>${escapeHtml(exp.addedByName)}</span>
+              <div class="flex items-center gap-1.5">
+                <p class="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">${escapeHtml(meta.name)}</p>
+                <span class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${isIncome
+                  ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300"
+                  : "bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"}">${isIncome ? "In" : "Out"}</span>
               </div>
-              ${exp.note ? `<p class="mt-1.5 break-words text-xs text-slate-500 dark:text-slate-400">${escapeHtml(exp.note)}</p>` : ""}
+              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                <span class="inline-flex items-center gap-1"><i class="bi ${getWalletIcon(entry.wallet)}"></i>${escapeHtml(getWalletLabel(entry.wallet))}</span>
+                <span class="inline-flex items-center gap-1"><i class="bi bi-calendar3"></i>${formatDisplayDate(entry.date)}</span>
+                <span class="inline-flex items-center gap-1"><i class="bi bi-person"></i>${escapeHtml(entry.addedByName)}</span>
+              </div>
+              ${entry.note ? `<p class="mt-1.5 break-words text-xs text-slate-500 dark:text-slate-400">${escapeHtml(entry.note)}</p>` : ""}
             </div>
             <div class="flex shrink-0 flex-col items-end gap-1.5">
-              <span class="whitespace-nowrap text-sm font-bold tabular-nums text-rose-600 dark:text-rose-400 sm:text-base">${formatCurrency(exp.amount)}</span>
+              <span class="whitespace-nowrap text-sm font-bold tabular-nums sm:text-base ${isIncome
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-rose-600 dark:text-rose-400"}">${isIncome ? "+" : "−"}${formatCurrency(entry.amount)}</span>
               <div class="flex items-center gap-0.5">
-                <button type="button" class="edit-expense inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-slate-700 dark:hover:text-brand-300 sm:h-8 sm:w-8" data-id="${exp.id}" aria-label="Edit expense" title="Edit">
+                <button type="button" class="edit-transaction inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-slate-700 dark:hover:text-brand-300 sm:h-8 sm:w-8" data-id="${entry.id}" aria-label="Edit transaction" title="Edit">
                   <i class="bi bi-pencil"></i>
                 </button>
-                <button type="button" class="delete-expense inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:bg-rose-950/50 dark:hover:text-rose-400 sm:h-8 sm:w-8" data-id="${exp.id}" aria-label="Delete expense" title="Delete">
+                <button type="button" class="delete-transaction inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:bg-rose-950/50 dark:hover:text-rose-400 sm:h-8 sm:w-8" data-id="${entry.id}" aria-label="Delete transaction" title="Delete">
                   <i class="bi bi-trash"></i>
                 </button>
               </div>
@@ -679,70 +683,101 @@ function renderTransactionList(expenses) {
     `;
   }).join("");
 
-  // Attach event listeners
-  container.querySelectorAll(".edit-expense").forEach(btn => {
-    btn.addEventListener("click", () => openEditModal(btn.dataset.id));
+  container.querySelectorAll(".edit-transaction").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const entry = allTransactions.find(item => item.id === btn.dataset.id);
+      if (entry) openTransactionModal({ transaction: entry });
+    });
   });
-  container.querySelectorAll(".delete-expense").forEach(btn => {
-    btn.addEventListener("click", () => confirmDelete(btn.dataset.id));
+
+  container.querySelectorAll(".delete-transaction").forEach(btn => {
+    btn.addEventListener("click", () => confirmDeleteTransaction(btn.dataset.id));
   });
 }
 
-/**
- * Apply filters to expenses
- */
-function applyFilters(expenses) {
-  return expenses.filter(exp => {
-    if (currentFilters.category && exp.category !== currentFilters.category) return false;
-    if (currentFilters.wallet && exp.wallet !== currentFilters.wallet) return false;
-    if (currentFilters.addedBy && exp.addedByUid !== currentFilters.addedBy) return false;
+function applyFilters(entries) {
+  return entries.filter(entry => {
+    if (currentFilters.type && entry.type !== currentFilters.type) return false;
+    if (currentFilters.category && entry.category !== currentFilters.category) return false;
+    if (currentFilters.wallet && entry.wallet !== currentFilters.wallet) return false;
+    if (currentFilters.addedBy && entry.addedByUid !== currentFilters.addedBy) return false;
     return true;
   });
 }
 
-/**
- * Render filter dropdowns
- */
 function renderFilters() {
+  const typeFilter = document.getElementById("filterType");
   const categoryFilter = document.getElementById("filterCategory");
   const walletFilter = document.getElementById("filterWallet");
   const addedByFilter = document.getElementById("filterAddedBy");
 
-  const categories = [...new Set(allExpenses.map(e => e.category))];
-  const wallets = [...new Set(allExpenses.map(e => e.wallet))];
-
-  // Deduplicate by uid using Map
-  const addedByMap = new Map();
-  allExpenses.forEach(e => {
-    if (!addedByMap.has(e.addedByUid)) {
-      addedByMap.set(e.addedByUid, e.addedByName);
-    }
+  // Categories present in this month's ledger (raw values keep legacy data filterable)
+  const categoryOptions = new Map();
+  allTransactions.forEach(entry => {
+    if (!entry.category || categoryOptions.has(entry.category)) return;
+    const meta = resolveCategory(entry.category);
+    categoryOptions.set(entry.category, {
+      value: entry.category,
+      label: meta.name,
+      type: meta.type
+    });
   });
-  const addedBy = Array.from(addedByMap.entries()).map(([uid, name]) => ({ uid, name }));
 
-  categoryFilter.innerHTML = '<option value="">All Categories</option>' + categories
-    .map(c => `<option value="${escapeHtml(c)}" ${currentFilters.category === c ? "selected" : ""}>${escapeHtml(getCategoryLabel(c))}</option>`)
-    .join("");
-  walletFilter.innerHTML = '<option value="">All Wallets</option>' + wallets
-    .map(w => `<option value="${escapeHtml(w)}" ${currentFilters.wallet === w ? "selected" : ""}>${escapeHtml(getWalletLabel(w))}</option>`)
-    .join("");
-  addedByFilter.innerHTML = '<option value="">All Members</option>' + addedBy
-    .map(m => `<option value="${escapeHtml(m.uid)}" ${currentFilters.addedBy === m.uid ? "selected" : ""}>${escapeHtml(m.name)}</option>`)
-    .join("");
+  const expenseOptions = [...categoryOptions.values()].filter(option => option.type === TRANSACTION_TYPES.EXPENSE)
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const incomeOptions = [...categoryOptions.values()].filter(option => option.type === TRANSACTION_TYPES.INCOME)
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+  const categoryGroups = [
+    expenseOptions.length ? `<optgroup label="Expenses">${expenseOptions.map(option =>
+      `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join("")}</optgroup>` : "",
+    incomeOptions.length ? `<optgroup label="Income">${incomeOptions.map(option =>
+      `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join("")}</optgroup>` : ""
+  ].join("");
+
+  categoryFilter.innerHTML = `<option value="">All categories</option>${categoryGroups}`;
+
+  const walletOptions = new Map();
+  allTransactions.forEach(entry => {
+    if (entry.wallet && !walletOptions.has(entry.wallet)) walletOptions.set(entry.wallet, getWalletLabel(entry.wallet));
+  });
+  walletFilter.innerHTML = `<option value="">All wallets</option>${[...walletOptions.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]))
+    .map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join("")}`;
+
+  const memberMap = new Map();
+  allTransactions.forEach(entry => {
+    if (entry.addedByUid && !memberMap.has(entry.addedByUid)) memberMap.set(entry.addedByUid, entry.addedByName || "Member");
+  });
+  addedByFilter.innerHTML = `<option value="">All members</option>${[...memberMap.entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]))
+    .map(([uid, name]) => `<option value="${escapeHtml(uid)}">${escapeHtml(name)}</option>`).join("")}`;
+
+  // Drop filters that no longer match the month so the list never looks empty for no reason
+  if (currentFilters.type && currentFilters.type !== TRANSACTION_TYPES.EXPENSE && currentFilters.type !== TRANSACTION_TYPES.INCOME) {
+    currentFilters.type = "";
+  }
+  if (currentFilters.category && !categoryOptions.has(currentFilters.category)) currentFilters.category = "";
+  if (currentFilters.wallet && !walletOptions.has(currentFilters.wallet)) currentFilters.wallet = "";
+  if (currentFilters.addedBy && !memberMap.has(currentFilters.addedBy)) currentFilters.addedBy = "";
+
+  typeFilter.value = currentFilters.type;
+  categoryFilter.value = currentFilters.category;
+  walletFilter.value = currentFilters.wallet;
+  addedByFilter.value = currentFilters.addedBy;
+  saveState();
 }
 
-/**
- * Render recurring bills drawer
- */
 async function renderRecurringBills() {
   const container = document.getElementById("recurringBillsList");
+  if (!container) return;
 
   let templates = [];
   try {
     templates = await getRecurringTemplates();
   } catch (error) {
-    console.warn("Failed to load recurring bills:", error);
-    container.innerHTML = `<p class="px-2 py-6 text-center text-sm text-slate-500 dark:text-slate-400">Unable to load recurring bills right now.</p>`;
+    console.warn("Failed to load recurring templates:", error);
+    container.innerHTML = `<p class="px-2 py-6 text-center text-sm text-slate-500 dark:text-slate-400">Unable to load recurring templates right now.</p>`;
     return;
   }
 
@@ -752,130 +787,152 @@ async function renderRecurringBills() {
         <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-lg text-slate-400 dark:bg-slate-800 dark:text-slate-500">
           <i class="bi bi-calendar2-week"></i>
         </div>
-        <p class="text-sm font-medium text-slate-600 dark:text-slate-300">No recurring bills saved</p>
-        <p class="max-w-xs text-xs text-slate-400 dark:text-slate-500">Save fixed monthly bills for one-tap logging.</p>
+        <p class="text-sm font-medium text-slate-600 dark:text-slate-300">No recurring templates saved</p>
+        <p class="max-w-xs text-xs text-slate-400 dark:text-slate-500">Save fixed bills or steady income for one-tap logging.</p>
         <button type="button" class="btn-outline mt-1 px-3.5 py-2 text-xs" data-action="open-add-recurring">
-          <i class="bi bi-plus-lg"></i>Add recurring bill
+          <i class="bi bi-plus-lg"></i>Add recurring entry
         </button>
       </div>
     `;
     return;
   }
 
-  container.innerHTML = templates.map(t => `
-    <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
-      <div class="min-w-0">
-        <p class="truncate text-sm font-semibold">${escapeHtml(t.name)}</p>
-        <p class="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">${escapeHtml(getCategoryLabel(t.category))} • ${escapeHtml(getWalletLabel(t.wallet))} • ${formatCurrency(t.amount)}</p>
+  container.innerHTML = templates.map(template => {
+    const meta = resolveCategory(template.category);
+    const isIncome = template.type === TRANSACTION_TYPES.INCOME;
+    return `
+      <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style="background: ${escapeHtml(meta.color)}1f; color: ${escapeHtml(meta.color)};">
+            <i class="bi ${escapeHtml(meta.icon)}"></i>
+          </span>
+          <div class="min-w-0">
+            <p class="truncate text-sm font-semibold">${escapeHtml(template.name)}</p>
+            <p class="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">${escapeHtml(meta.name)} • ${escapeHtml(getWalletLabel(template.wallet))} • ${formatCurrency(template.amount)}</p>
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button type="button" class="btn-primary log-recurring px-3 py-1.5 text-xs" data-id="${template.id}">${isIncome ? "Add in" : "Log"}</button>
+          <button type="button" class="delete-recurring inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:bg-rose-950/50 dark:hover:text-rose-400" data-id="${template.id}" aria-label="Delete recurring template" title="Delete">
+            <i class="bi bi-trash"></i>
+          </button>
+        </div>
       </div>
-      <div class="flex shrink-0 items-center gap-1.5">
-        <button type="button" class="btn-primary log-recurring px-3 py-1.5 text-xs" data-id="${t.id}">Log</button>
-        <button type="button" class="delete-recurring inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:bg-rose-950/50 dark:hover:text-rose-400" data-id="${t.id}" aria-label="Delete recurring bill" title="Delete">
-          <i class="bi bi-trash"></i>
-        </button>
-      </div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
 
   container.querySelectorAll(".log-recurring").forEach(btn => {
     btn.addEventListener("click", async () => {
-      const template = templates.find(t => t.id === btn.dataset.id);
-      if (template) {
-        try {
-          showLoading("Logging bill...");
-          await logRecurringBill(template);
-          hideLoading();
-          await loadDashboardData();
-          showToast(`${template.name} logged!`, "success");
-        } catch (error) {
-          hideLoading();
-          showToast(error.message, "danger");
-        }
+      const template = templates.find(item => item.id === btn.dataset.id);
+      if (!template) return;
+      try {
+        showLoading("Logging entry...");
+        await logRecurringTemplate(template);
+        hideLoading();
+        await loadDashboardData();
+        showToast(`${template.name} logged!`, "success");
+      } catch (error) {
+        hideLoading();
+        showToast(error.message, "danger");
       }
     });
   });
 
   container.querySelectorAll(".delete-recurring").forEach(btn => {
     btn.addEventListener("click", async () => {
-      if (confirm("Delete this recurring bill template?")) {
-        try {
-          await deleteRecurringTemplate(btn.dataset.id);
-          await renderRecurringBills();
-        } catch (error) {
-          showToast(error.message, "danger");
-        }
+      if (!confirm("Delete this recurring template?")) return;
+      try {
+        await deleteRecurringTemplate(btn.dataset.id);
+        await renderRecurringBills();
+        showToast("Recurring template deleted", "success");
+      } catch (error) {
+        showToast(error.message, "danger");
       }
     });
   });
 }
 
 // ---------------------------------------------------------------------------
-// Expense & recurring modals
+// Transaction modal
 // ---------------------------------------------------------------------------
 
-/**
- * Open add expense modal
- */
-function openAddModal() {
-  const form = document.getElementById("expenseForm");
+function openTransactionModal({ type = TRANSACTION_TYPES.EXPENSE, transaction = null } = {}) {
+  const form = document.getElementById("transactionForm");
   form.reset();
-  document.getElementById("expenseId").value = "";
-  document.getElementById("expenseCategory").value = "";
-  document.getElementById("expenseWallet").value = "";
-  document.getElementById("expenseDate").value = formatDateKey();
-  renderCategoryPills("expenseCategory");
-  renderWalletPills("expenseWallet");
-  document.getElementById("expenseModalTitle").textContent = "Add Expense";
-  document.getElementById("expenseSubmitBtn").textContent = "Save";
-  openLayer("addExpenseModal");
+
+  const entryType = transaction ? transaction.type : type;
+
+  document.getElementById("transactionId").value = transaction?.id || "";
+  document.getElementById("transactionAmount").value = transaction ? transaction.amount : "";
+  document.getElementById("transactionDate").value = transaction?.date || formatDateKey();
+  document.getElementById("transactionNote").value = transaction?.note || "";
+  document.getElementById("transactionWallet").value = transaction?.wallet || "";
+
+  setTransactionType(entryType, { selectedCategory: transaction?.category || "" });
+  renderWalletPills("transactionWallet", transaction?.wallet || "");
+  updateTransactionModalLabels();
+  openLayer("transactionModal");
 }
 
-/**
- * Open edit expense modal
- */
-function openEditModal(expenseId) {
-  const expense = allExpenses.find(e => e.id === expenseId);
-  if (!expense) return;
+function setTransactionType(type, { selectedCategory = "" } = {}) {
+  const normalized = type === TRANSACTION_TYPES.INCOME ? TRANSACTION_TYPES.INCOME : TRANSACTION_TYPES.EXPENSE;
 
-  const form = document.getElementById("expenseForm");
-  form.reset();
-  document.getElementById("expenseId").value = expense.id;
-  document.getElementById("expenseAmount").value = expense.amount;
-  document.getElementById("expenseCategory").value = expense.category;
-  document.getElementById("expenseWallet").value = expense.wallet;
-  document.getElementById("expenseDate").value = expense.date;
-  document.getElementById("expenseNote").value = expense.note || "";
-  renderCategoryPills("expenseCategory", expense.category);
-  renderWalletPills("expenseWallet", expense.wallet);
-  document.getElementById("expenseModalTitle").textContent = "Edit Expense";
-  document.getElementById("expenseSubmitBtn").textContent = "Save Changes";
-  openLayer("addExpenseModal");
+  document.getElementById("transactionType").value = normalized;
+  document.getElementById("transactionCategory").value = selectedCategory;
+
+  document.querySelectorAll("[data-tx-type]").forEach(btn => {
+    const active = btn.dataset.txType === normalized;
+    btn.classList.toggle("segmented-btn-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+
+  renderCategoryPills("transactionCategory", selectedCategory, normalized);
+  updateTransactionModalLabels();
 }
 
-/**
- * Open add recurring bill modal
- */
-function openRecurringModal() {
-  const form = document.getElementById("recurringForm");
-  form.reset();
-  document.getElementById("recurringCategory").value = "";
-  document.getElementById("recurringWallet").value = "";
-  renderCategoryPills("recurringCategory");
-  renderWalletPills("recurringWallet");
-  openLayer("addRecurringModal");
+function updateTransactionModalLabels() {
+  const isEdit = Boolean(document.getElementById("transactionId").value);
+  const type = document.getElementById("transactionType").value;
+  const label = type === TRANSACTION_TYPES.INCOME ? "income" : "expense";
+
+  document.getElementById("transactionModalTitle").textContent = isEdit ? "Edit transaction" : `Add ${label}`;
+  document.getElementById("transactionSubmitLabel").textContent = isEdit ? "Save changes" : `Save ${label}`;
 }
 
-/**
- * Render category selector pills
- */
-function renderCategoryPills(inputId, selected = "") {
+function renderCategoryPills(inputId, selected = "", type = TRANSACTION_TYPES.EXPENSE) {
   const container = document.getElementById(`${inputId}Pills`);
-  const selectedId = findCategory(selected)?.id || selected;
-  container.innerHTML = CATEGORIES.map(c => `
-    <button type="button" class="pill category-pill ${c.id === selectedId ? "pill-active" : ""}" data-category="${c.id}" aria-pressed="${c.id === selectedId}">
-      <i class="bi ${c.icon}"></i>${c.name}
-    </button>
-  `).join("");
+  if (!container) return;
+
+  const selectedMeta = resolveCategory(selected);
+  let options = getCategories(type);
+
+  // Keep an archived/legacy category selectable while editing historic entries
+  if (selected && !options.some(category => category.id === selectedMeta.id)) {
+    options = [{ ...selectedMeta, archived: true }, ...options];
+  }
+
+  if (options.length === 0) {
+    container.innerHTML = `
+      <div class="flex flex-col gap-2 rounded-xl border border-dashed border-slate-200 p-3 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+        <span>No ${type} categories yet.</span>
+        <button type="button" class="btn-outline w-fit px-3 py-1.5 text-xs" data-action="open-categories">
+          <i class="bi bi-tags"></i>Manage categories
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = options.map(category => {
+    const active = category.id === selectedMeta.id
+      || category.id === selected
+      || category.name === selected;
+    return `
+      <button type="button" class="pill category-pill ${active ? "pill-active" : ""}" data-category="${escapeHtml(category.id)}" aria-pressed="${active}">
+        <i class="bi ${escapeHtml(category.icon)}"></i>${escapeHtml(category.name)}${category.archived ? '<i class="bi bi-archive text-[10px] opacity-70"></i>' : ""}
+      </button>
+    `;
+  }).join("");
 
   container.querySelectorAll(".category-pill").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -890,15 +947,15 @@ function renderCategoryPills(inputId, selected = "") {
   });
 }
 
-/**
- * Render wallet selector pills
- */
 function renderWalletPills(inputId, selected = "") {
   const container = document.getElementById(`${inputId}Pills`);
+  if (!container) return;
+
   const selectedId = findWallet(selected)?.id || selected;
-  container.innerHTML = WALLETS.map(w => `
-    <button type="button" class="pill wallet-pill ${w.id === selectedId ? "pill-active" : ""}" data-wallet="${w.id}" aria-pressed="${w.id === selectedId}">
-      <i class="bi ${w.icon}"></i>${w.name}
+
+  container.innerHTML = WALLETS.map(wallet => `
+    <button type="button" class="pill wallet-pill ${wallet.id === selectedId ? "pill-active" : ""}" data-wallet="${wallet.id}" aria-pressed="${wallet.id === selectedId}">
+      <i class="bi ${wallet.icon}"></i>${wallet.name}
     </button>
   `).join("");
 
@@ -915,39 +972,39 @@ function renderWalletPills(inputId, selected = "") {
   });
 }
 
-/**
- * Handle expense form submit (add or edit)
- */
-async function handleExpenseSubmit(e) {
+async function handleTransactionSubmit(e) {
   e.preventDefault();
   const form = e.target;
   if (!validateForm(form)) return;
 
-  const expenseId = document.getElementById("expenseId").value;
-  const expenseData = {
-    amount: parseFloat(document.getElementById("expenseAmount").value),
-    category: document.getElementById("expenseCategory").value,
-    wallet: document.getElementById("expenseWallet").value,
-    date: document.getElementById("expenseDate").value,
-    note: document.getElementById("expenseNote").value.trim()
+  const entryId = document.getElementById("transactionId").value;
+  const payload = {
+    type: document.getElementById("transactionType").value,
+    amount: parseFloat(document.getElementById("transactionAmount").value),
+    category: document.getElementById("transactionCategory").value,
+    wallet: document.getElementById("transactionWallet").value,
+    date: document.getElementById("transactionDate").value,
+    note: document.getElementById("transactionNote").value.trim()
   };
 
-  if (!expenseData.category || !expenseData.wallet) {
-    showToast("Please select category and wallet", "warning");
+  if (!payload.category || !payload.wallet) {
+    showToast("Please select a category and wallet.", "warning");
     return;
   }
 
+  const label = payload.type === TRANSACTION_TYPES.INCOME ? "Income" : "Expense";
+
   try {
-    showLoading(expenseId ? "Updating..." : "Adding...");
-    if (expenseId) {
-      await updateExpense(expenseId, expenseData);
-      showToast("Expense updated!", "success");
+    showLoading(entryId ? "Saving changes..." : "Saving...");
+    if (entryId) {
+      await updateTransaction(entryId, payload);
+      showToast("Transaction updated!", "success");
     } else {
-      await addExpense(expenseData);
-      showToast("Expense added!", "success");
+      await addTransaction(payload);
+      showToast(`${label} added!`, "success");
     }
     hideLoading();
-    closeLayer("addExpenseModal");
+    closeLayer("transactionModal");
     await loadDashboardData();
   } catch (error) {
     hideLoading();
@@ -955,23 +1012,20 @@ async function handleExpenseSubmit(e) {
   }
 }
 
-/**
- * Confirm delete expense
- */
-function confirmDelete(expenseId) {
-  if (confirm("Delete this expense? This cannot be undone.")) {
-    deleteExpense(expenseId)
-      .then(() => {
-        showToast("Expense deleted", "success");
-        loadDashboardData();
-      })
-      .catch(err => showToast(err.message, "danger"));
-  }
+function confirmDeleteTransaction(entryId) {
+  const entry = allTransactions.find(item => item.id === entryId);
+  const label = entry ? `${resolveCategory(entry.category).name} (${formatCurrency(entry.amount)})` : "this transaction";
+
+  if (!confirm(`Delete ${label}? This cannot be undone.`)) return;
+
+  deleteTransaction(entryId)
+    .then(() => {
+      showToast("Transaction deleted", "success");
+      return loadDashboardData();
+    })
+    .catch(error => showToast(error.message, "danger"));
 }
 
-/**
- * Handle month navigation
- */
 function navigateMonth(delta) {
   const date = parseMonthKey(currentMonthKey);
   date.setMonth(date.getMonth() + delta);
@@ -980,65 +1034,88 @@ function navigateMonth(delta) {
   loadDashboardData();
 }
 
-/**
- * Handle filter changes
- */
 function handleFilterChange(e) {
   const filterMap = {
+    filterType: "type",
     filterCategory: "category",
     filterWallet: "wallet",
     filterAddedBy: "addedBy"
   };
   const key = filterMap[e.target.id];
-  if (key) {
-    currentFilters[key] = e.target.value;
-    saveState();
-    renderTransactionList(allExpenses);
-  }
+  if (!key) return;
+
+  currentFilters[key] = e.target.value;
+  saveState();
+  renderTransactionList();
 }
 
-/**
- * Handle CSV export
- */
 function handleExportCSV() {
-  const filtered = applyFilters(allExpenses);
+  const filtered = applyFilters(allTransactions);
   if (filtered.length === 0) {
     showToast("No data to export", "warning");
     return;
   }
 
-  const headers = ["Date", "Category", "Wallet", "Amount", "Note", "Added By"];
-  const rows = filtered.map(exp => [
-    exp.date,
-    getCategoryLabel(exp.category),
-    getWalletLabel(exp.wallet),
-    exp.amount.toFixed(2),
-    exp.note || "",
-    exp.addedByName
+  const headers = ["Date", "Type", "Category", "Wallet", "Amount", "Note", "Added By"];
+  const rows = filtered.map(entry => [
+    entry.date,
+    entry.type === TRANSACTION_TYPES.INCOME ? "Income" : "Expense",
+    resolveCategory(entry.category).name,
+    getWalletLabel(entry.wallet),
+    Number(entry.amount).toFixed(2),
+    entry.note || "",
+    entry.addedByName
   ]);
 
-  // Escape quotes: " -> ""
-  const escapeCsv = (v) => String(v).replaceAll('"', '""');
-  const csv = [headers, ...rows].map(r => r.map(v => `"${escapeCsv(v)}"`).join(",")).join("\n");
+  const escapeCsv = value => String(value).replaceAll('"', '""');
+  const csv = [headers, ...rows].map(row => row.map(value => `"${escapeCsv(value)}"`).join(",")).join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `expenses-${currentMonthKey}.csv`;
+  link.download = `gastoslog-cashflow-${currentMonthKey}.csv`;
   link.click();
   URL.revokeObjectURL(link.href);
   showToast("CSV exported!", "success");
 }
 
-/**
- * Handle add recurring bill
- */
+// ---------------------------------------------------------------------------
+// Recurring templates
+// ---------------------------------------------------------------------------
+
+function openRecurringModal() {
+  const form = document.getElementById("recurringForm");
+  form.reset();
+
+  document.getElementById("recurringCategory").value = "";
+  document.getElementById("recurringWallet").value = "";
+
+  setRecurringType(TRANSACTION_TYPES.EXPENSE);
+  renderWalletPills("recurringWallet");
+  openLayer("recurringModal");
+}
+
+function setRecurringType(type) {
+  const normalized = type === TRANSACTION_TYPES.INCOME ? TRANSACTION_TYPES.INCOME : TRANSACTION_TYPES.EXPENSE;
+
+  document.getElementById("recurringType").value = normalized;
+  document.getElementById("recurringCategory").value = "";
+
+  document.querySelectorAll("[data-template-type]").forEach(btn => {
+    const active = btn.dataset.templateType === normalized;
+    btn.classList.toggle("segmented-btn-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+
+  renderCategoryPills("recurringCategory", "", normalized);
+}
+
 async function handleAddRecurring(e) {
   e.preventDefault();
-  const form = e.target;
-  if (!validateForm(form)) return;
+  if (!validateForm(e.target)) return;
 
   const template = {
     name: document.getElementById("recurringName").value.trim(),
+    type: document.getElementById("recurringType").value,
     amount: parseFloat(document.getElementById("recurringAmount").value),
     category: document.getElementById("recurringCategory").value,
     wallet: document.getElementById("recurringWallet").value,
@@ -1046,7 +1123,7 @@ async function handleAddRecurring(e) {
   };
 
   if (!template.category || !template.wallet) {
-    showToast("Please select category and wallet", "warning");
+    showToast("Please select a category and wallet.", "warning");
     return;
   }
 
@@ -1054,10 +1131,261 @@ async function handleAddRecurring(e) {
     showLoading("Saving...");
     await saveRecurringTemplate(template);
     hideLoading();
-    closeLayer("addRecurringModal");
-    form.reset();
+    closeLayer("recurringModal");
+    e.target.reset();
     await renderRecurringBills();
-    showToast("Recurring bill saved!", "success");
+    showToast("Recurring entry saved!", "success");
+  } catch (error) {
+    hideLoading();
+    showToast(error.message, "danger");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Category manager
+// ---------------------------------------------------------------------------
+
+function countCategoryUsage(categoryId) {
+  return allTransactions.filter(entry =>
+    entry.category === categoryId || resolveCategory(entry.category).id === categoryId
+  ).length;
+}
+
+/** Re-render category pickers if a transaction/recurring form is open */
+function refreshOpenCategoryPickers() {
+  const transactionModal = document.getElementById("transactionModal");
+  if (transactionModal && !transactionModal.classList.contains("hidden")) {
+    renderCategoryPills(
+      "transactionCategory",
+      document.getElementById("transactionCategory").value,
+      document.getElementById("transactionType").value
+    );
+  }
+
+  const recurringModal = document.getElementById("recurringModal");
+  if (recurringModal && !recurringModal.classList.contains("hidden")) {
+    renderCategoryPills(
+      "recurringCategory",
+      document.getElementById("recurringCategory").value,
+      document.getElementById("recurringType").value
+    );
+  }
+}
+
+function setCategoryTab(tab) {
+  categoryTab = tab === TRANSACTION_TYPES.INCOME ? TRANSACTION_TYPES.INCOME : TRANSACTION_TYPES.EXPENSE;
+  renderCategoryTabs();
+  renderCategoryList();
+}
+
+function renderCategoryTabs() {
+  document.querySelectorAll("[data-cat-tab]").forEach(btn => {
+    const active = btn.dataset.catTab === categoryTab;
+    btn.classList.toggle("nav-tab-active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+
+  const subtitle = document.getElementById("categoryDrawerSubtitle");
+  if (subtitle) {
+    subtitle.textContent = categoryTab === TRANSACTION_TYPES.INCOME
+      ? "Where money comes from"
+      : "Where money goes";
+  }
+}
+
+function openCategoryManager() {
+  toggleAccountMenu(false);
+  renderCategoryTabs();
+  renderCategoryList();
+  openLayer("categoryDrawer");
+}
+
+function renderCategoryList() {
+  const container = document.getElementById("categoryList");
+  if (!container) return;
+
+  const items = getAllCategories({ includeArchived: true })
+    .filter(category => category.type === categoryTab)
+    .sort((a, b) => (Number(a.archived) - Number(b.archived))
+      || (Number(a.order) - Number(b.order))
+      || a.name.localeCompare(b.name));
+
+  if (items.length === 0) {
+    container.innerHTML = `
+      <div class="flex flex-col items-center gap-2 px-4 py-8 text-center">
+        <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-lg text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+          <i class="bi bi-tags"></i>
+        </div>
+        <p class="text-sm font-medium text-slate-600 dark:text-slate-300">No ${categoryTab} categories</p>
+        <button type="button" class="btn-outline mt-1 px-3.5 py-2 text-xs" data-action="open-category-form">
+          <i class="bi bi-plus-lg"></i>Create category
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = items.map(category => {
+    const usage = countCategoryUsage(category.id);
+    return `
+      <div class="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-base" style="background: ${escapeHtml(category.color)}1f; color: ${escapeHtml(category.color)};">
+          <i class="bi ${escapeHtml(category.icon)}"></i>
+        </span>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5">
+            <p class="truncate text-sm font-semibold">${escapeHtml(category.name)}</p>
+            ${category.archived ? '<span class="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-700 dark:text-slate-400">Archived</span>' : ""}
+          </div>
+          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">${usage} ${usage === 1 ? "transaction" : "transactions"} this month</p>
+        </div>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <button type="button" class="edit-category inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-brand-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-slate-700 dark:hover:text-brand-300" data-id="${category.id}" aria-label="Edit ${escapeHtml(category.name)}" title="Edit">
+            <i class="bi bi-pencil"></i>
+          </button>
+          <button type="button" class="archive-category inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 dark:hover:bg-slate-700 dark:hover:text-amber-300" data-id="${category.id}" aria-label="${category.archived ? "Restore" : "Archive"} ${escapeHtml(category.name)}" title="${category.archived ? "Restore" : "Archive"}">
+            <i class="bi ${category.archived ? "bi-arrow-counterclockwise" : "bi-archive"}"></i>
+          </button>
+          <button type="button" class="delete-category inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:hover:bg-rose-950/50 dark:hover:text-rose-400" data-id="${category.id}" aria-label="Delete ${escapeHtml(category.name)}" title="Delete">
+            <i class="bi bi-trash"></i>
+          </button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  container.querySelectorAll(".edit-category").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const category = getAllCategories({ includeArchived: true }).find(item => item.id === btn.dataset.id);
+      if (category) openCategoryForm(category);
+    });
+  });
+
+  container.querySelectorAll(".archive-category").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const category = getAllCategories({ includeArchived: true }).find(item => item.id === btn.dataset.id);
+      if (!category) return;
+      try {
+        await setCategoryArchived(category.id, !category.archived);
+        renderCategoryList();
+        renderDashboard();
+        refreshOpenCategoryPickers();
+        showToast(category.archived ? "Category restored" : "Category archived", "success");
+      } catch (error) {
+        showToast(error.message, "danger");
+      }
+    });
+  });
+
+  container.querySelectorAll(".delete-category").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const category = getAllCategories({ includeArchived: true }).find(item => item.id === btn.dataset.id);
+      if (!category) return;
+
+      const usage = countCategoryUsage(category.id);
+      if (usage > 0) {
+        showToast("This category is used by transactions. Archive it instead.", "warning");
+        return;
+      }
+      if (!confirm(`Delete "${category.name}" permanently? Past months are not checked, so archiving is safer for your history.`)) return;
+
+      try {
+        await deleteCategory(category.id);
+        renderCategoryList();
+        renderDashboard();
+        refreshOpenCategoryPickers();
+        showToast("Category deleted", "success");
+      } catch (error) {
+        showToast(error.message, "danger");
+      }
+    });
+  });
+}
+
+function openCategoryForm(category = null) {
+  const form = document.getElementById("categoryForm");
+  form.reset();
+
+  const type = category?.type || categoryTab;
+  const icon = category?.icon || CATEGORY_ICON_CHOICES[0];
+  const color = category?.color || CATEGORY_COLOR_CHOICES[0];
+
+  document.getElementById("categoryId").value = category?.id || "";
+  document.getElementById("categoryType").value = type;
+  document.getElementById("categoryName").value = category?.name || "";
+  document.getElementById("categoryIcon").value = icon;
+  document.getElementById("categoryColor").value = color;
+
+  document.getElementById("categoryModalTitle").textContent = category
+    ? "Edit category"
+    : `New ${type} category`;
+  document.getElementById("categorySubmitLabel").textContent = category ? "Save changes" : "Create category";
+
+  renderIconPicker(icon);
+  renderColorPicker(color);
+  openLayer("categoryModal");
+}
+
+function renderIconPicker(selected) {
+  const container = document.getElementById("categoryIconGrid");
+  if (!container) return;
+
+  container.innerHTML = CATEGORY_ICON_CHOICES.map(icon => `
+    <button type="button" class="icon-choice ${icon === selected ? "icon-choice-active" : ""}" data-icon="${icon}" aria-pressed="${icon === selected}" aria-label="Icon ${icon}">
+      <i class="bi ${icon}"></i>
+    </button>
+  `).join("");
+}
+
+function renderColorPicker(selected) {
+  const container = document.getElementById("categoryColorGrid");
+  if (!container) return;
+
+  container.innerHTML = CATEGORY_COLOR_CHOICES.map(color => `
+    <button type="button" class="swatch ${color.toLowerCase() === String(selected).toLowerCase() ? "swatch-active" : ""}" data-color="${color}" style="background-color: ${color};" aria-pressed="${color.toLowerCase() === String(selected).toLowerCase()}" aria-label="Color ${color}">
+    </button>
+  `).join("");
+}
+
+async function handleCategorySubmit(e) {
+  e.preventDefault();
+  if (!validateForm(e.target)) return;
+
+  const categoryId = document.getElementById("categoryId").value;
+  const name = document.getElementById("categoryName").value.trim();
+  const type = document.getElementById("categoryType").value;
+  const icon = document.getElementById("categoryIcon").value;
+  const color = document.getElementById("categoryColor").value;
+
+  try {
+    showLoading(categoryId ? "Saving category..." : "Creating category...");
+    if (categoryId) {
+      await updateCategory(categoryId, { name, icon, color });
+      showToast("Category updated!", "success");
+    } else {
+      await createCategory({ name, type, icon, color });
+      showToast("Category created!", "success");
+    }
+    hideLoading();
+    closeLayer("categoryModal");
+    renderCategoryList();
+    renderDashboard();
+    refreshOpenCategoryPickers();
+  } catch (error) {
+    hideLoading();
+    showToast(error.message, "danger");
+  }
+}
+
+async function refreshCategoryData() {
+  try {
+    showLoading("Refreshing categories...");
+    await refreshCategories();
+    hideLoading();
+    renderCategoryList();
+    renderDashboard();
+    refreshOpenCategoryPickers();
+    showToast("Categories refreshed", "success");
   } catch (error) {
     hideLoading();
     showToast(error.message, "danger");
@@ -1068,51 +1396,88 @@ async function handleAddRecurring(e) {
 // Events
 // ---------------------------------------------------------------------------
 
-/**
- * Setup all event listeners
- */
 function setupEventListeners() {
-  // Month navigation
   document.getElementById("prevMonth").addEventListener("click", () => navigateMonth(-1));
   document.getElementById("nextMonth").addEventListener("click", () => navigateMonth(1));
 
-  // Filters
+  document.getElementById("filterType").addEventListener("change", handleFilterChange);
   document.getElementById("filterCategory").addEventListener("change", handleFilterChange);
   document.getElementById("filterWallet").addEventListener("change", handleFilterChange);
   document.getElementById("filterAddedBy").addEventListener("change", handleFilterChange);
 
-  // Export CSV
   document.getElementById("exportCsvBtn").addEventListener("click", handleExportCSV);
-
-  // Theme toggle
   document.getElementById("themeToggle").addEventListener("click", toggleTheme);
 
-  // Add expense triggers
-  document.getElementById("fabAddExpense").addEventListener("click", openAddModal);
-  document.getElementById("addExpenseBtn").addEventListener("click", openAddModal);
+  document.getElementById("fabAddTransaction").addEventListener("click", () => openTransactionModal());
+  document.getElementById("addTransactionBtn").addEventListener("click", () => openTransactionModal());
+  document.getElementById("categoriesBtn").addEventListener("click", openCategoryManager);
 
-  // Recurring bills drawer
   document.getElementById("recurringBtn").addEventListener("click", async () => {
     await renderRecurringBills();
     openLayer("recurringDrawer");
   });
 
-  // Forms
-  document.getElementById("expenseForm").addEventListener("submit", handleExpenseSubmit);
+  document.getElementById("transactionForm").addEventListener("submit", handleTransactionSubmit);
   document.getElementById("recurringForm").addEventListener("submit", handleAddRecurring);
+  document.getElementById("categoryForm").addEventListener("submit", handleCategorySubmit);
+  document.getElementById("addCategoryBtn").addEventListener("click", () => openCategoryForm());
+  document.getElementById("refreshCategoriesBtn").addEventListener("click", refreshCategoryData);
 
-  // Sign out & household ID copy
+  document.querySelectorAll("[data-tx-type]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      // Re-clicking the active type keeps the current category selection
+      if (document.getElementById("transactionType").value === btn.dataset.txType) return;
+      setTransactionType(btn.dataset.txType);
+    });
+  });
+
+  document.querySelectorAll("[data-template-type]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      if (document.getElementById("recurringType").value === btn.dataset.templateType) return;
+      setRecurringType(btn.dataset.templateType);
+    });
+  });
+
+  document.querySelectorAll("[data-chart-type]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      chartMode = btn.dataset.chartType === TRANSACTION_TYPES.INCOME
+        ? TRANSACTION_TYPES.INCOME
+        : TRANSACTION_TYPES.EXPENSE;
+      renderCategoryBreakdown();
+    });
+  });
+
+  document.querySelectorAll("[data-cat-tab]").forEach(btn => {
+    btn.addEventListener("click", () => setCategoryTab(btn.dataset.catTab));
+  });
+
+  document.getElementById("categoryIconGrid").addEventListener("click", e => {
+    const choice = e.target.closest("[data-icon]");
+    if (!choice) return;
+    document.getElementById("categoryIcon").value = choice.dataset.icon;
+    renderIconPicker(choice.dataset.icon);
+  });
+
+  document.getElementById("categoryColorGrid").addEventListener("click", e => {
+    const choice = e.target.closest("[data-color]");
+    if (!choice) return;
+    document.getElementById("categoryColor").value = choice.dataset.color;
+    renderColorPicker(choice.dataset.color);
+  });
+
   document.getElementById("signOutBtn").addEventListener("click", () => {
     toggleAccountMenu(false);
+    invalidateCategories();
     signOutUser();
   });
+
   document.getElementById("copyHouseholdId").addEventListener("click", () => {
     toggleAccountMenu(false);
     copyHouseholdId();
   });
 
-  // Global click delegation for overlays, account menu and dynamic action buttons
-  document.addEventListener("click", (e) => {
+  // Delegated clicks for overlays and dynamic action buttons
+  document.addEventListener("click", e => {
     const closer = e.target.closest("[data-close-layer]");
     if (closer) {
       closeLayer(closer.dataset.closeLayer);
@@ -1122,13 +1487,27 @@ function setupEventListeners() {
     const actionEl = e.target.closest("[data-action]");
     if (actionEl) {
       const action = actionEl.dataset.action;
-      if (action === "open-add-expense") {
-        openAddModal();
+      if (action === "open-add") {
+        const type = actionEl.dataset.type === TRANSACTION_TYPES.INCOME
+          ? TRANSACTION_TYPES.INCOME
+          : TRANSACTION_TYPES.EXPENSE;
+        openTransactionModal({ type });
         return;
       }
       if (action === "open-add-recurring") {
         closeLayer("recurringDrawer");
         openRecurringModal();
+        return;
+      }
+      if (action === "open-categories") {
+        toggleAccountMenu(false);
+        renderCategoryTabs();
+        renderCategoryList();
+        openLayer("categoryDrawer");
+        return;
+      }
+      if (action === "open-category-form") {
+        openCategoryForm();
         return;
       }
     }
@@ -1142,8 +1521,7 @@ function setupEventListeners() {
     }
   });
 
-  // Close top-most layer on Escape
-  document.addEventListener("keydown", (e) => {
+  document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
 
     const accountMenu = document.getElementById("accountMenu");
@@ -1156,83 +1534,47 @@ function setupEventListeners() {
   });
 }
 
-/**
- * Copy household ID to clipboard
- */
 function copyHouseholdId() {
   const householdId = localStorage.getItem(STORAGE_KEYS.HOUSEHOLD_ID) || "";
   if (!householdId) {
     showToast("No household ID to copy", "warning");
     return;
   }
-  navigator.clipboard.writeText(householdId).then(() => {
-    showToast("Household ID copied!", "success");
-  }).catch(() => {
-    showToast("Could not copy household ID", "danger");
-  });
+  navigator.clipboard.writeText(householdId)
+    .then(() => showToast("Household ID copied!", "success"))
+    .catch(() => showToast("Could not copy household ID", "danger"));
 }
 
 // ---------------------------------------------------------------------------
 // Formatting & label helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Format currency in PHP
- */
 export function formatCurrency(amount) {
   return new Intl.NumberFormat("en-PH", {
     style: "currency",
     currency: "PHP",
     minimumFractionDigits: 2
-  }).format(amount);
+  }).format(Number(amount) || 0);
 }
 
-/**
- * Format date for display
- */
 function formatDisplayDate(dateStr) {
+  if (!dateStr) return "";
   const date = new Date(dateStr + "T00:00:00");
   return date.toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric" });
 }
 
-/**
- * Resolve a stored category value (id or legacy name) to its definition
- */
-function findCategory(value) {
-  return CATEGORIES.find(c => c.id === value || c.name === value);
-}
-
-function getCategoryLabel(value) {
-  return findCategory(value)?.name || value;
-}
-
-function getCategoryIcon(value) {
-  return findCategory(value)?.icon || "bi-three-dots";
-}
-
-function getCategoryColor(value) {
-  const cat = findCategory(value);
-  return CATEGORY_COLORS[value] || (cat && CATEGORY_COLORS[cat.id]) || "#6C757D";
-}
-
-/**
- * Resolve a stored wallet value (id or legacy name) to its definition
- */
 function findWallet(value) {
-  return WALLETS.find(w => w.id === value || w.name === value);
+  return WALLETS.find(wallet => wallet.id === value || wallet.name === value);
 }
 
 function getWalletLabel(value) {
-  return findWallet(value)?.name || value;
+  return findWallet(value)?.name || value || "Wallet";
 }
 
 function getWalletIcon(value) {
   return findWallet(value)?.icon || "bi-wallet2";
 }
 
-/**
- * Escape HTML
- */
 function escapeHtml(text) {
   const div = document.createElement("div");
   div.textContent = text == null ? "" : String(text);
@@ -1243,9 +1585,6 @@ function escapeHtml(text) {
 // Loading & toasts
 // ---------------------------------------------------------------------------
 
-/**
- * Show loading overlay
- */
 function showLoading(message = "Loading...") {
   document.getElementById("loadingText").textContent = message;
   const overlay = document.getElementById("loadingOverlay");
@@ -1253,9 +1592,6 @@ function showLoading(message = "Loading...") {
   overlay.classList.add("flex");
 }
 
-/**
- * Hide loading overlay
- */
 function hideLoading() {
   const overlay = document.getElementById("loadingOverlay");
   overlay.classList.add("hidden");
@@ -1281,9 +1617,6 @@ const TOAST_STYLES = {
   }
 };
 
-/**
- * Show toast notification
- */
 function showToast(message, type = "info") {
   const container = document.getElementById("toastContainer");
   const style = TOAST_STYLES[type] || TOAST_STYLES.info;
@@ -1311,7 +1644,6 @@ function showToast(message, type = "info") {
   setTimeout(dismiss, 3200);
 }
 
-// Initialize app on startup
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", initApp);
 } else {
